@@ -351,6 +351,19 @@
     }
   };
 
+  // 직접 검색으로 잡혔지만 업종을 못 정한 곳(상호에 단서가 없는 업체)에 붙이는 표시용 카테고리 — 칩에는 넣지 않는다
+  const ETC_CAT = {
+    label: '자재·공구', chip: '', emoji: '🏷️', color: '#0f766e', ink: '#ffffff',
+    tint: '#ccfbf1', badgeInk: '#0f766e',
+    keywords: []
+  };
+
+  function catOf(place) {
+    const key = place && place._cat;
+    if (key === 'ETC') return ETC_CAT;
+    return CATEGORIES[key] || CATEGORIES.HARDWARE;
+  }
+
   const state = {
     map: null,
     ps: null,
@@ -724,10 +737,15 @@
     return null;   // 업종을 못 정하면 목록에 올리지 않는다
   }
 
-  // 이 업체가 '자재를 파는 곳'인지 — 공사·시공 업체와 공장은 목록에서 뺀다
-  function isRelevantPlace(place) {
+  // 검색창에 상호·품목을 직접 친 경우(loose)에는 이것만 걷어낸다 — 자재와 아무 상관 없는 업종
+  const LOOSE_NEVER_CAT_RE = /식당|음식|분식|카페|커피|제과|호프|주점|술집|은행|병원|의원|약국|한의원|학원|교습|과외|숙박|호텔|모텔|펜션|편의점|미용|이발|세탁|부동산|공인중개|자동차|정비|주유소|충전소|주차|교회|성당|사찰|종교|공연|관광|여행|체육|스포츠|헬스|노래|피시방|PC방|독서실|우체국|공공기관|행정|복지|어린이집|유치원|학교|병의원/;
+
+  // 이 업체가 '자재를 파는 곳'인지 — 카테고리 탐색에서는 공사·시공 업체와 공장은 목록에서 뺀다.
+  // opts.loose(검색창 직접 검색)면 명백한 오매칭만 빼고 카카오에 잡히는 업체는 그대로 보여 준다.
+  function isRelevantPlace(place, opts) {
     const nm = place.place_name || '';
     const cat = place.category_name || '';
+    if (opts && opts.loose) return !LOOSE_NEVER_CAT_RE.test(cat);    // 직접 검색: 자재와 무관한 업종만 제외
     if (EQUIP_NAME_RE.test(nm)) return false;                        // 지게차·크레인·중기·철거
     if (NEVER_CAT_RE.test(cat)) return false;                        // 자동차·충전소·청소대행 등
     if (SERVICE_CAT_RE.test(cat) && !SERVICE_CAT_OK_RE.test(nm)) return false;  // 시공업체·인테리어·공장
@@ -1138,9 +1156,13 @@
     switchBottomTab('NEARBY', true);
     closeDetailView();
 
+    // 직접 검색(검색창에 상호·품목을 직접 침)이면 사용자가 친 낱말은 필터를 느슨하게, 나머지 업종 탐색은 기존대로
+    const direct = !!opts.direct;
     const keywords = [];
-    if (opts.extraKeywords) opts.extraKeywords.forEach((k) => { if (k) keywords.push(k); });
-    CATEGORIES[state.category].keywords.forEach((k) => { if (!keywords.includes(k)) keywords.push(k); });
+    if (opts.extraKeywords) opts.extraKeywords.forEach((k) => { if (k) keywords.push({ kw: k, loose: direct }); });
+    CATEGORIES[state.category].keywords.forEach((k) => {
+      if (!keywords.some((x) => x.kw === k)) keywords.push({ kw: k, loose: false });
+    });
 
     const pool = new Map();
 
@@ -1148,14 +1170,15 @@
     renderLoading();
     for (let ki = 0; ki < keywords.length; ki++) {
       if (token !== state.searchToken) return;
-      const kw = keywords[ki];
-      const first = await keywordSearchPage(kw, { lat: searchCenter.lat, lng: searchCenter.lng, radius: state.radius, page: 1 });
-      mergeResults(pool, first, searchCenter);
-      queueRender();
-      if (first.length === 15 && pool.size < MAX_PLACES) {
-        const second = await keywordSearchPage(kw, { lat: searchCenter.lat, lng: searchCenter.lng, radius: state.radius, page: 2 });
-        mergeResults(pool, second, searchCenter);
+      const { kw, loose } = keywords[ki];
+      // 직접 친 낱말은 카카오가 주는 데까지(3페이지) 더 받아 누락을 줄인다
+      const maxPage = loose ? 3 : 2;
+      for (let page = 1; page <= maxPage; page++) {
+        const batch = await keywordSearchPage(kw, { lat: searchCenter.lat, lng: searchCenter.lng, radius: state.radius, page });
+        mergeResults(pool, batch, searchCenter, loose);
         queueRender();
+        if (batch.length < 15 || pool.size >= MAX_PLACES) break;
+        if (token !== state.searchToken) return;
       }
     }
 
@@ -1173,21 +1196,23 @@
     }
   }
 
-  function mergeResults(pool, list, center) {
+  function mergeResults(pool, list, center, loose) {
     (list || []).forEach((item) => {
       if (!item || !item.id || !item.y || !item.x) return;
       if (pool.has(item.id)) return;
       if (pool.size >= MAX_PLACES) return;
-      if (!isRelevantPlace(item)) return;
+      if (!isRelevantPlace(item, { loose })) return;
       const cat0 = classifyPlace(item);
-      // 카테고리를 골랐을 때는 그 업종이 아닌 곳은 뺀다(업종 판정은 classifyPlace 하나로 모았다)
-      if (state.category !== 'ALL' && cat0 !== state.category) return;
+      // 카테고리를 골랐을 때는 그 업종이 아닌 곳은 뺀다(업종 판정은 classifyPlace 하나로 모았다).
+      // 직접 검색이면 카테고리와 상관없이 보여 준다.
+      if (!loose && state.category !== 'ALL' && cat0 !== state.category) return;
       const lat = Number(item.y), lng = Number(item.x);
       const dist = Number.isFinite(Number(item.distance))
         ? Number(item.distance)
         : haversine(center.lat, center.lng, lat, lng);
-      if (dist > state.radius + 30) return;  // 카카오가 살짝 밖을 주기도 한다
-      const cat = cat0 || (state.category !== 'ALL' ? state.category : 'HARDWARE');
+      // 직접 검색은 카카오가 준 곳을 거리 때문에 다시 빼지 않는다(카카오 자체가 반경으로 제한한다)
+      if (dist > (loose ? Math.max(state.radius, 20000) : state.radius + 30)) return;
+      const cat = cat0 || (loose ? 'ETC' : (state.category !== 'ALL' ? state.category : 'HARDWARE'));
       const place = {
         id: String(item.id),
         place_name: item.place_name,
@@ -1257,7 +1282,7 @@
     const LABELED = 22;   // 이름표를 붙이는 가장 가까운 업체 수
 
     shown.forEach((place, idx) => {
-      const cat = CATEGORIES[place._cat] || CATEGORIES.HARDWARE;
+      const cat = catOf(place);
       const meta = getPlaceMeta(place.id);
       const isSelected = state.selectedPlace && state.selectedPlace.id === place.id;
       const isOpen = place._status ? place._status.isOpen : true;
@@ -1321,7 +1346,7 @@
   }
 
   function listItemHtml(p) {
-    const cat = CATEGORIES[p._cat] || CATEGORIES.HARDWARE;
+    const cat = catOf(p);
     const meta = getPlaceMeta(p.id);
     const distText = fmtDistance(p._distance || p.distance);
     const st = p._status || { isOpen: true, text: '영업중 추정' };
@@ -1427,7 +1452,7 @@
 
   function selectPlace(place) {
     state.selectedPlace = place;
-    const cat = CATEGORIES[place._cat] || CATEGORIES.HARDWARE;
+    const cat = catOf(place);
     const meta = getPlaceMeta(place.id);
 
     if (state.map && place.y && place.x) {
@@ -1874,6 +1899,8 @@
       if (!state.ps) return;
       $('keywordInput').blur();
       toast(`'${q}' 찾는 중…`, 1600);
+      // 검색창에 직접 친 검색은 카카오에 잡히는 대로 다 보여 준다 — 카테고리 칩 필터는 풀고 '전체'로 돌린다
+      if (state.category !== 'ALL') { state.category = 'ALL'; buildCategoryChips(); }
       const extra = [q];
       q.split(/\s+/).forEach((t) => { if (t.length >= 2 && !extra.includes(t)) extra.push(t); });
       const center = await resolveQueryCenter(q);
@@ -1890,7 +1917,7 @@
         state.areaLabel = q;
         toast('그 지역을 찾지 못해 지금 지도 자리에서 찾아볼게요');
       }
-      runSearch({ extraKeywords: extra.slice(0, 3) });
+      runSearch({ extraKeywords: extra.slice(0, 3), direct: true });
     });
 
     $('areaClearBtn').addEventListener('click', () => {
