@@ -134,7 +134,7 @@
 
       <!-- 반경 · 영업중 · 재검색 -->
       <div class="pointer-events-auto flex items-center justify-between gap-1.5 flex-wrap">
-        <div class="flex items-center gap-1 bg-white/95 backdrop-blur px-2 py-1 rounded-xl shadow-md border border-slate-200/80">
+        <div class="flex items-center gap-1 bg-white px-2 py-1 rounded-xl shadow-md border border-slate-200/80">
           <span class="text-[11px] font-semibold text-slate-500 px-1">반경</span>
           <button data-radius="1000" class="rad-btn px-2 py-0.5 rounded-lg text-xs font-bold text-slate-600">1km</button>
           <button data-radius="3000" class="rad-btn px-2 py-0.5 rounded-lg text-xs font-bold bg-slate-900 text-amber-400">3km</button>
@@ -142,7 +142,7 @@
           <button data-radius="10000" class="rad-btn px-2 py-0.5 rounded-lg text-xs font-bold text-slate-600">10km</button>
         </div>
         <div class="flex items-center gap-1.5">
-          <button id="openNowBtn" class="px-2.5 py-1.5 rounded-xl text-xs font-bold shadow-md border transition bg-white/95 text-slate-700 border-slate-200/80">⚡ 영업중만</button>
+          <button id="openNowBtn" class="px-2.5 py-1.5 rounded-xl text-xs font-bold shadow-md border transition bg-white text-slate-700 border-slate-200/80">⚡ 영업중만</button>
           <button id="reSearchMapBtn" class="hidden px-2.5 py-1.5 rounded-xl text-xs font-bold shadow-md bg-slate-900 text-amber-400 border border-slate-700 active:scale-95 transition">↻ 현 지도 재검색</button>
         </div>
       </div>
@@ -917,6 +917,8 @@
     applyFiltersAndSort();
     renderMarkers();
     renderList();
+    // 반경이 화면에 들어오도록 지도 축척을 맞춘다(중심은 그대로 둔다)
+    applyRadiusZoom();
     if (!state.places.length) {
       // 반경 안에 아무것도 없으면 넓혀 보라고 알려 준다
       toast('이 근처에서는 찾지 못했어요. 반경을 넓히거나 지도를 옮겨 보세요', 3000);
@@ -953,6 +955,19 @@
       };
       pool.set(place.id, place);
     });
+  }
+
+  function radiusZoomLevel(radius) {
+    if (radius <= 1000) return 6;
+    if (radius <= 3000) return 7;
+    if (radius <= 5000) return 8;
+    return 9;
+  }
+
+  function applyRadiusZoom() {
+    if (!state.map) return;
+    suppressReSearch(1500);
+    state.map.setLevel(radiusZoomLevel(state.radius));
   }
 
   function applyFiltersAndSort() {
@@ -1412,7 +1427,7 @@
       const base = 'cat-btn shrink-0 px-3 py-1.5 rounded-full text-[11.5px] font-extrabold shadow-md transition border';
       const cls = active
         ? `${base} bg-amber-500 text-slate-950 border-amber-600`
-        : `${base} bg-white/95 text-slate-700 border-white/70`;
+        : `${base} bg-white text-slate-700 border-white/70`;
       return `<button type="button" data-cat="${key}" class="${cls}">${esc(c.chip)}</button>`;
     }).join('');
     bar.querySelectorAll('.cat-btn').forEach((btn) => {
@@ -1450,7 +1465,7 @@
       state.openNowOnly = !state.openNowOnly;
       e.currentTarget.className = state.openNowOnly
         ? 'px-2.5 py-1.5 rounded-xl text-xs font-bold shadow-md border transition bg-emerald-600 text-white border-emerald-700'
-        : 'px-2.5 py-1.5 rounded-xl text-xs font-bold shadow-md border transition bg-white/95 text-slate-700 border-slate-200/80';
+        : 'px-2.5 py-1.5 rounded-xl text-xs font-bold shadow-md border transition bg-white text-slate-700 border-slate-200/80';
       applyFiltersAndSort();
       renderMarkers();
       renderList();
