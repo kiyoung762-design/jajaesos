@@ -214,7 +214,10 @@
       </div>
 
       <p id="detailCategory" class="text-[11px] text-slate-500 mb-0.5">카테고리</p>
-      <p id="detailAddress" class="text-xs text-slate-700 font-medium mb-3 leading-snug">주소 정보</p>
+      <p id="detailAddress" class="text-xs text-slate-700 font-medium mb-1 leading-snug">주소 정보</p>
+      <a id="detailPhoneRow" href="#" class="inline-flex items-center gap-1 mb-3 text-[12.5px] font-extrabold text-emerald-700 active:opacity-60 transition">
+        <span>📞</span><span id="detailPhoneText">번호 확인 중</span>
+      </a>
 
       <div class="grid grid-cols-3 gap-2 mb-3">
         <a id="detailCallBtn" href="#" class="flex items-center justify-center gap-1 py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-xs shadow-sm active:scale-95 transition">📞 전화</a>
@@ -284,40 +287,58 @@
   const WALK_SPEED_MPS = 1.12;  // 분당 약 67m
 
   const CATEGORIES = {
+    // color: 지도 마커·활성 칩 바탕 / ink: 그 위 글자색 / tint·badgeInk: 목록·상세 배지
     ALL: {
-      label: '전체', chip: '전체', emoji: '', color: '#f59e0b',
-      badgeBg: 'bg-amber-100 text-amber-800', mapChipBg: 'text-slate-900',
-      keywords: ['철물점', '건자재', '전기자재', '페인트', '배관자재', '공구', '에어컨자재']
+      label: '전체', chip: '전체', emoji: '🛠️', color: '#475569', ink: '#ffffff',
+      tint: '#e2e8f0', badgeInk: '#334155',
+      keywords: ['철물점', '건재', '전기자재', '페인트', '배관', '에어컨', '공구']
     },
     HARDWARE: {
-      label: '일반철물점', chip: '🔧 일반철물점', emoji: '🔧', color: '#ea580c',
-      badgeBg: 'bg-orange-100 text-orange-800', keywords: ['철물점', '만물철물', '생활철물']
+      label: '일반철물점', chip: '🔧 일반철물점', emoji: '🔧', color: '#f97316', ink: '#ffffff',
+      tint: '#ffedd5', badgeInk: '#9a3412',
+      keywords: ['철물점', '철물', '공구철물']
     },
     BUILDING: {
-      label: '건자재', chip: '🧱 건자재', emoji: '🧱', color: '#65a30d',
-      badgeBg: 'bg-lime-100 text-lime-800', keywords: ['건자재', '건축자재', '목재', '석고보드', '합판']
+      label: '건자재', chip: '🧱 건자재', emoji: '🧱', color: '#92400e', ink: '#ffffff',
+      tint: '#f2e3d0', badgeInk: '#7c3f12',
+      keywords: ['건재', '건축자재', '목재', '합판', '석고보드']
     },
     ELECTRIC: {
-      label: '전기', chip: '⚡ 전기', emoji: '⚡', color: '#ca8a04',
-      badgeBg: 'bg-yellow-100 text-yellow-800', keywords: ['전기자재', '조명', '전선', '차단기']
+      label: '전기', chip: '⚡ 전기', emoji: '⚡', color: '#eab308', ink: '#3f2d00',
+      tint: '#fef3c7', badgeInk: '#854d0e',
+      keywords: ['전기자재', '전기', '조명', '전선']
     },
     PAINT: {
-      label: '페인트', chip: '🎨 페인트', emoji: '🎨', color: '#9333ea',
-      badgeBg: 'bg-purple-100 text-purple-800', keywords: ['페인트', '도료', '실리콘', '방수자재']
+      label: '페인트', chip: '🎨 페인트', emoji: '🎨', color: '#c026d3', ink: '#ffffff',
+      tint: '#fae8ff', badgeInk: '#86198f',
+      keywords: ['페인트', '도료', '실리콘', '방수']
     },
     HVAC_PIPE: {
-      label: '설비·배관', chip: '🚰 설비·배관', emoji: '🚰', color: '#2563eb',
-      badgeBg: 'bg-blue-100 text-blue-800', keywords: ['설비자재', '배관자재', '보온재', '보일러부속', '위생도기']
+      label: '설비·배관', chip: '🚰 설비·배관', emoji: '🚰', color: '#2563eb', ink: '#ffffff',
+      tint: '#dbeafe', badgeInk: '#1d4ed8',
+      keywords: ['배관', '설비', '보일러', '위생도기']
     },
     AC: {
-      label: '에어컨자재', chip: '❄️ 에어컨자재', emoji: '❄️', color: '#0891b2',
-      badgeBg: 'bg-cyan-100 text-cyan-800',
-      keywords: ['에어컨자재', '냉동공조자재', '동배관', '냉매가스', '실외기', '환기자재', '덕트']
+      label: '에어컨자재', chip: '❄️ 에어컨자재', emoji: '❄️', color: '#0891b2', ink: '#ffffff',
+      tint: '#cffafe', badgeInk: '#0e7490',
+      keywords: ['에어컨', '냉동', '공조', '환기']
     },
     TOOL_BOLT: {
-      label: '공구·볼트', chip: '🔩 공구·볼트', emoji: '🔩', color: '#475569',
-      badgeBg: 'bg-slate-200 text-slate-700', keywords: ['공구상', '전동공구', '볼트너트', '앵커', '용접자재']
+      label: '공구·볼트', chip: '🔩 공구·볼트', emoji: '🔩', color: '#dc2626', ink: '#ffffff',
+      tint: '#fee2e2', badgeInk: '#991b1b',
+      keywords: ['공구', '볼트', '용접', '전동공구']
     }
+  };
+
+  // 카테고리를 골랐을 때 목록에 남길 업체 판정(키워드 검색이 넓게 잡아 온 것을 걸러 낸다)
+  const CAT_MATCH = {
+    HARDWARE: /철물|만물|생활철물|공구철물|상사|철물점/,
+    BUILDING: /건재|건축자재|목재|석고|합판|시멘트|벽돌|타일|철근|판넬|골재|목공/,
+    ELECTRIC: /전기|전선|조명|차단기|분전|케이블|LED|변압|스위치|콘센트|배전|전자|계전|전구/,
+    PAINT: /페인트|도료|실리콘|방수|코킹|퍼티|락카|에폭시|시너|도장/,
+    HVAC_PIPE: /배관|설비|보온|단열|보일러|위생|도기|수전|밸브|급수|배수|난방|온수|후렉스|공조/,
+    AC: /에어컨|냉동|냉매|공조|환기|덕트|실외기|히트펌프|냉장|동배관|냉온수/,
+    TOOL_BOLT: /볼트|너트|앵커|공구|전동|용접|절단|드릴|그라인더|타카|체인|와이어|연마|툴링/
   };
 
   const state = {
@@ -940,13 +961,19 @@
       if (pool.has(item.id)) return;
       if (pool.size >= MAX_PLACES) return;
       if (!isRelevantPlace(item)) return;
+      const cat0 = classifyPlace(item);
+      // 카테고리를 골랐을 때는 그 업종이 아닌 곳은 뺀다
+      if (state.category !== 'ALL') {
+        const own = cat0 === state.category;
+        const nameHit = (CAT_MATCH[state.category] || /./).test(`${item.place_name || ''} ${item.category_name || ''}`);
+        if (!own && !nameHit) return;
+      }
       const lat = Number(item.y), lng = Number(item.x);
       const dist = Number.isFinite(Number(item.distance))
         ? Number(item.distance)
         : haversine(center.lat, center.lng, lat, lng);
       if (dist > state.radius + 30) return;  // 카카오가 살짝 밖을 주기도 한다
-      const cat = classifyPlace(item)
-        || (state.category !== 'ALL' ? state.category : 'HARDWARE');
+      const cat = cat0 || (state.category !== 'ALL' ? state.category : 'HARDWARE');
       const place = {
         id: String(item.id),
         place_name: item.place_name,
@@ -1023,6 +1050,7 @@
       const compact = idx >= LABELED && !isSelected && !meta.isFav;
       const el = document.createElement('div');
       el.style.background = cat.color;
+      el.style.color = cat.ink;
 
       if (compact) {
         el.className = `shop-dot${isOpen ? '' : ' dim'}${isSelected ? ' selected' : ''}`;
@@ -1092,17 +1120,21 @@
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-1.5 mb-0.5 flex-wrap">
             ${meta.isFav ? '<span class="text-xs">⭐</span>' : ''}
-            <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${cat.badgeBg}">${esc(cat.label)}</span>
+            <span class="px-1.5 py-0.5 rounded text-[10px] font-bold" style="background:${cat.tint};color:${cat.badgeInk}">${esc(cat.label)}</span>
             ${statusBadge}
             ${meta.star > 0 ? `<span class="text-[11px] font-bold text-amber-500">★${meta.star}</span>` : ''}
           </div>
           <div class="font-extrabold text-sm text-slate-900 truncate">${esc(p.place_name)}</div>
           <div class="text-xs text-slate-500 truncate">${esc(addr)}</div>
+          ${p.phone
+            ? `<a href="tel:${esc(p.phone)}" data-stop="1" class="mt-0.5 inline-flex items-center gap-1 text-[12px] font-extrabold text-emerald-700 active:opacity-60 transition">📞 ${esc(p.phone)}</a>`
+            : (p.place_url
+              ? `<a href="${esc(p.place_url)}" target="_blank" rel="noopener" data-stop="1" class="mt-0.5 inline-flex items-center gap-1 text-[11.5px] font-bold text-slate-400 active:opacity-60 transition">📞 번호 미등록 · 카카오맵에서 확인</a>`
+              : `<span class="mt-0.5 inline-flex items-center gap-1 text-[11.5px] font-bold text-slate-300">📞 번호 미등록</span>`)}
           ${meta.memo ? `<div class="mt-1 text-[11px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded inline-block truncate max-w-full">📌 ${esc(meta.memo)}</div>` : ''}
         </div>
         <div class="flex flex-col items-end shrink-0 gap-1.5">
           ${distText ? `<span class="text-xs font-extrabold text-blue-600">${distText}</span>` : ''}
-          ${p.phone ? `<a href="tel:${esc(p.phone)}" data-stop="1" class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold active:scale-95 transition">전화</a>` : '<span class="text-[11px] text-slate-300">번호없음</span>'}
         </div>
       </div>`;
   }
@@ -1190,7 +1222,9 @@
     }
 
     const badge = $('detailBadge');
-    badge.className = `px-2 py-0.5 rounded-md text-[11px] font-bold ${cat.badgeBg}`;
+    badge.className = 'px-2 py-0.5 rounded-md text-[11px] font-bold';
+    badge.style.background = cat.tint;
+    badge.style.color = cat.badgeInk;
     badge.textContent = cat.label;
 
     const st = place._status || estimateStatus(place);
@@ -1212,12 +1246,46 @@
 
     updateFavButtonUI(meta.isFav);
 
+    // 전화번호 — 목록·상세 모두에서 바로 보이게
+    const phoneRow = $('detailPhoneRow');
+    const phoneText = $('detailPhoneText');
+    if (place.phone) {
+      phoneRow.href = `tel:${place.phone}`;
+      phoneRow.removeAttribute('target');
+      phoneRow.removeAttribute('rel');
+      phoneRow.style.color = '#047857';
+      phoneText.textContent = place.phone;
+      phoneRow.title = '전화걸기';
+    } else if (place.place_url) {
+      // 번호가 없는 업체 — 카카오맵 장소 상세로 넘겨 번호를 바로 확인하게
+      phoneRow.href = place.place_url;
+      phoneRow.target = '_blank';
+      phoneRow.rel = 'noopener';
+      phoneRow.style.color = '#64748b';
+      phoneText.textContent = '번호 미등록 · 카카오맵에서 확인';
+      phoneRow.title = '카카오맵 장소 상세 열기';
+    } else {
+      phoneRow.removeAttribute('href');
+      phoneRow.style.color = '#94a3b8';
+      phoneText.textContent = '번호 미등록';
+    }
+
     const callBtn = $('detailCallBtn');
     if (place.phone) {
       callBtn.href = `tel:${place.phone}`;
-      callBtn.classList.remove('opacity-40', 'pointer-events-none');
+      callBtn.target = '';
+      callBtn.innerHTML = '📞 전화';
+      callBtn.classList.remove('opacity-40', 'pointer-events-none', 'bg-slate-500');
+      callBtn.classList.add('bg-emerald-600');
+    } else if (place.place_url) {
+      callBtn.href = place.place_url;
+      callBtn.target = '_blank';
+      callBtn.innerHTML = '🔎 번호 확인';
+      callBtn.classList.remove('opacity-40', 'pointer-events-none', 'bg-emerald-600');
+      callBtn.classList.add('bg-slate-500');
     } else {
       callBtn.href = '#';
+      callBtn.innerHTML = '📞 번호 미등록';
       callBtn.classList.add('opacity-40', 'pointer-events-none');
     }
 
@@ -1451,9 +1519,12 @@
       const active = key === state.category;
       const base = 'cat-btn shrink-0 px-3 py-1.5 rounded-full text-[11.5px] font-extrabold shadow-md transition border';
       const cls = active
-        ? `${base} bg-amber-500 text-slate-950 border-amber-600`
+        ? `${base} shadow-lg`
         : `${base} bg-white text-slate-700 border-white/70`;
-      return `<button type="button" data-cat="${key}" class="${cls}">${esc(c.chip)}</button>`;
+      const style = active
+        ? ` style="background:${c.color};color:${c.ink};border-color:${c.color};box-shadow:0 4px 12px ${c.color}55"`
+        : '';
+      return `<button type="button" data-cat="${key}" class="${cls}"${style}>${esc(c.chip)}</button>`;
     }).join('');
     bar.querySelectorAll('.cat-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
