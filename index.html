@@ -601,6 +601,22 @@
     $('ratingBanner').classList.add('hidden');
   }
 
+  // 상세 화면의 '지난번 평가' 줄
+  function paintDetailRating(meta) {
+    const el = $('detailRating');
+    if (!el) return;
+    if (meta && meta.ratedAt && (meta.star || (meta.ratingTags && meta.ratingTags.length))) {
+      const tagLabel = (meta.ratingTags || []).map((k) => {
+        const t = RATING_TAGS.find((x) => x.key === k);
+        return t ? t.label : '';
+      }).filter(Boolean).join(' ');
+      el.textContent = `지난번 ★${meta.star || 0}${tagLabel ? ' · ' + tagLabel : ''}`;
+      el.classList.remove('hidden');
+    } else {
+      el.classList.add('hidden');
+    }
+  }
+
   function saveRating() {
     const place = ratingUI.place;
     if (!place) return;
@@ -617,6 +633,7 @@
     hideRatingBanner();
     if (state.selectedPlace && String(state.selectedPlace.id) === String(place.id)) {
       renderStars(ratingUI.star || 0);
+      paintDetailRating(getPlaceMeta(place.id));
     }
     renderList();
     toast(`고마워요! ★${ratingUI.star} 남겨 뒀어요`, 1800);
@@ -1447,17 +1464,7 @@
     renderStars(meta.star || 0);
     $('memoSavedHint').classList.add('hidden');
     // 지난번 다녀와서 남긴 평가를 다시 보여 준다
-    const ratingEl = $('detailRating');
-    if (meta.ratedAt && (meta.star || (meta.ratingTags && meta.ratingTags.length))) {
-      const tagLabel = (meta.ratingTags || []).map((k) => {
-        const t = RATING_TAGS.find((x) => x.key === k);
-        return t ? t.label : '';
-      }).filter(Boolean).join(' ');
-      ratingEl.textContent = `지난번 ★${meta.star || 0}${tagLabel ? ' · ' + tagLabel : ''}`;
-      ratingEl.classList.remove('hidden');
-    } else {
-      ratingEl.classList.add('hidden');
-    }
+    paintDetailRating(meta);
     closeRoutePanel();
 
     $('placeList').classList.add('hidden');
