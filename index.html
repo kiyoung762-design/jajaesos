@@ -1,0 +1,1634 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>자재SOS - 철물·공구·자재상 찾기</title>
+
+  <meta name="application-name" content="자재SOS" />
+  <meta name="description" content="현장 근처 철물점·건자재·전기·페인트·설비·공구 자재상을 지도에서 바로 찾아주는 앱" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="자재SOS" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="./favicon-16.png" />
+  <link rel="icon" href="./favicon.ico" sizes="any" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard",
+        "Noto Sans KR", "Malgun Gothic", sans-serif;
+      overscroll-behavior: none;
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* 내 위치 표시 — 파동 */
+    @keyframes pulse-ring {
+      0% { transform: scale(0.8); opacity: 0.85; }
+      100% { transform: scale(2.4); opacity: 0; }
+    }
+    .gps-pulse { animation: pulse-ring 1.9s cubic-bezier(0.215, 0.61, 0.355, 1) infinite; }
+
+    /* 업체 마커 */
+    .shop-marker {
+      display: flex; align-items: center; gap: 3px;
+      padding: 3px 7px; border-radius: 9999px;
+      border: 2px solid #ffffff; color: #fff;
+      font-size: 11px; font-weight: 800; line-height: 1.1;
+      white-space: nowrap; cursor: pointer;
+      box-shadow: 0 3px 10px rgba(15, 23, 42, 0.35);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+      transform-origin: center bottom;
+    }
+    .shop-marker.selected {
+      transform: scale(1.16);
+      z-index: 30;
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.45);
+      border-color: #fbbf24;
+    }
+    .shop-marker.dim { opacity: 0.5; }
+
+    /* 하단 시트 */
+    #bottomSheet { transition: height 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
+    #floatingControls { transition: bottom 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
+
+    /* 로딩 스켈레톤 */
+    @keyframes shimmer { 100% { transform: translateX(100%); } }
+    .skeleton {
+      position: relative; overflow: hidden; background: #eef2f7; border-radius: 10px;
+    }
+    .skeleton::after {
+      content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.75), transparent);
+      animation: shimmer 1.3s infinite;
+    }
+
+    .chip-active { background: #f59e0b !important; color: #0f172a !important; box-shadow: 0 4px 12px rgba(245,158,11,0.35); }
+
+    #placeList, #placeDetail { -webkit-overflow-scrolling: touch; }
+
+    .fade-in { animation: fadeIn 0.22s ease-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+    .toast-in { animation: toastIn 0.24s ease-out; }
+    @keyframes toastIn { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  </style>
+</head>
+<body class="bg-slate-900 text-slate-800 select-none">
+
+  <!-- 전체 지도 -->
+  <div id="map" class="fixed inset-0 w-full h-full z-0 bg-slate-200"></div>
+
+  <!-- 지도 로딩 -->
+  <div id="mapLoading" class="fixed inset-0 z-[5] bg-slate-100 flex flex-col items-center justify-center gap-3">
+    <div class="w-12 h-12 rounded-2xl bg-amber-500 flex items-center justify-center text-slate-950 text-xl font-black shadow-lg">🛠️</div>
+    <div class="text-sm font-bold text-slate-600">지도를 불러오는 중이에요</div>
+  </div>
+
+  <!-- 지도 로드 실패 -->
+  <div id="sdkError" class="hidden fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-sm items-center justify-center p-5">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl text-center">
+      <div class="text-3xl mb-2">📡</div>
+      <div class="text-base font-extrabold text-slate-900 mb-1">지도를 열지 못했어요</div>
+      <p class="text-xs text-slate-600 leading-relaxed mb-4">
+        인터넷 연결을 확인한 뒤 다시 시도해 주세요.<br />
+        계속 안 되면 잠시 뒤 앱을 다시 열어 주세요.
+      </p>
+      <button id="retryMapBtn" type="button" class="w-full py-2.5 rounded-xl bg-amber-500 text-slate-950 font-extrabold text-sm active:scale-95 transition">다시 시도</button>
+    </div>
+  </div>
+
+  <!-- 상단 컨트롤 -->
+  <header class="fixed top-0 left-0 right-0 z-20 px-3 pointer-events-none" style="padding-top: calc(env(safe-area-inset-top) + 10px);">
+    <div class="max-w-xl mx-auto flex flex-col gap-2">
+
+      <!-- 브랜드 & 검색 -->
+      <div class="pointer-events-auto flex items-center gap-2 bg-slate-900/95 backdrop-blur-md text-white px-3 py-2 rounded-2xl shadow-xl border border-slate-700/80">
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span class="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-amber-500 text-slate-950 text-sm">🛠️</span>
+          <span class="font-extrabold tracking-tight text-base leading-none">자재<span class="text-amber-400">SOS</span></span>
+        </div>
+        <div class="h-4 w-px bg-slate-700"></div>
+        <form id="searchForm" class="flex-1 flex items-center gap-1.5 min-w-0">
+          <input id="keywordInput" type="text" enterkeyhint="search" autocomplete="off"
+            placeholder="지역·자재 검색 (예: 하남산단 배관)"
+            class="w-full min-w-0 bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none" />
+          <button type="submit" class="px-2.5 py-1 bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-bold text-xs rounded-lg shrink-0 transition">검색</button>
+        </form>
+      </div>
+
+      <!-- 카테고리 칩 -->
+      <div id="categoryBar" class="pointer-events-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+
+      <!-- 반경 · 영업중 · 재검색 -->
+      <div class="pointer-events-auto flex items-center justify-between gap-1.5 flex-wrap">
+        <div class="flex items-center gap-1 bg-white/95 backdrop-blur px-2 py-1 rounded-xl shadow-md border border-slate-200/80">
+          <span class="text-[11px] font-semibold text-slate-500 px-1">반경</span>
+          <button data-radius="1000" class="rad-btn px-2 py-0.5 rounded-lg text-xs font-bold text-slate-600">1km</button>
+          <button data-radius="3000" class="rad-btn px-2 py-0.5 rounded-lg text-xs font-bold bg-slate-900 text-amber-400">3km</button>
+          <button data-radius="5000" class="rad-btn px-2 py-0.5 rounded-lg text-xs font-bold text-slate-600">5km</button>
+          <button data-radius="10000" class="rad-btn px-2 py-0.5 rounded-lg text-xs font-bold text-slate-600">10km</button>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="openNowBtn" class="px-2.5 py-1.5 rounded-xl text-xs font-bold shadow-md border transition bg-white/95 text-slate-700 border-slate-200/80">⚡ 영업중만</button>
+          <button id="reSearchMapBtn" class="hidden px-2.5 py-1.5 rounded-xl text-xs font-bold shadow-md bg-slate-900 text-amber-400 border border-slate-700 active:scale-95 transition">↻ 현 지도 재검색</button>
+        </div>
+      </div>
+
+      <!-- 검색 지역 표시 -->
+      <div id="areaPill" class="pointer-events-auto hidden items-center gap-1.5 self-start bg-amber-100/95 text-amber-950 px-2.5 py-1 rounded-xl text-[11px] font-bold shadow border border-amber-200/80">
+        <span>📍</span><span id="areaName" class="max-w-[190px] truncate">검색 지역</span><span id="areaCount" class="text-amber-700">0곳</span>
+        <button id="areaClearBtn" type="button" class="ml-0.5 w-4 h-4 rounded-full bg-amber-200/90 text-amber-800 text-[10px] leading-none">✕</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 우측 플로팅 -->
+  <div class="fixed right-3.5 z-20 flex flex-col gap-2" id="floatingControls" style="bottom: 264px;">
+    <button id="installAppBtn" title="홈 화면에 앱 설치" class="hidden w-11 h-11 rounded-2xl bg-slate-900 text-amber-400 shadow-lg border border-slate-700 flex items-center justify-center text-[11px] font-extrabold active:scale-95 transition">설치</button>
+    <button id="gpsBtn" title="내 위치로 이동" class="w-11 h-11 rounded-2xl bg-white shadow-lg border border-slate-200 flex items-center justify-center text-slate-800 active:scale-95 transition">
+      <svg class="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="3"></circle>
+        <path d="M12 2v3m0 14v3M2 12h3m14 0h3"></path>
+      </svg>
+    </button>
+  </div>
+
+  <!-- 하단 시트 -->
+  <section id="bottomSheet" class="fixed bottom-0 left-0 right-0 z-30 max-w-xl mx-auto bg-white rounded-t-3xl shadow-[0_-8px_30px_rgba(0,0,0,0.18)] border-t border-slate-200 flex flex-col" style="height: 250px;">
+    <div id="sheetHeader" class="px-4 pt-2.5 pb-2 border-b border-slate-100 shrink-0 touch-none">
+      <div class="w-10 h-1 bg-slate-300 rounded-full mx-auto mb-2"></div>
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5">
+          <button id="tabNearbyBtn" type="button" class="px-2.5 py-1 rounded-xl text-xs font-extrabold bg-slate-900 text-amber-400 transition">주변 자재상 <span id="resultCount" class="ml-0.5 text-white">0</span></button>
+          <button id="tabFavBtn" type="button" class="px-2.5 py-1 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-600 transition">⭐ 단골거래처 <span id="favCount" class="ml-0.5 text-amber-600">0</span></button>
+        </div>
+        <button id="toggleSheetBtn" type="button" class="text-xs font-bold text-slate-500 px-2 py-1 shrink-0">펼치기 ▲</button>
+      </div>
+    </div>
+
+    <!-- 목록 -->
+    <div id="placeList" class="flex-1 overflow-y-auto px-4 pb-8"></div>
+
+    <!-- 상세 -->
+    <div id="placeDetail" class="hidden flex-1 overflow-y-auto px-4 py-3 pb-8">
+      <div class="flex items-start justify-between gap-2 mb-1.5">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 mb-1 flex-wrap">
+            <span id="detailBadge" class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-100 text-amber-800">일반철물점</span>
+            <span id="detailStatus" class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-100 text-emerald-700">영업중 추정</span>
+            <span id="detailDistance" class="text-xs font-bold text-blue-600">350m</span>
+            <span id="detailDirWrap" class="inline-flex items-center gap-0.5 text-slate-400" title="내 위치에서 보는 방향">
+              <svg id="detailDirArrow" viewBox="0 0 24 24" class="w-3.5 h-3.5 text-slate-500 transition-transform" style="transform: rotate(0deg)">
+                <path d="M12 3v17M12 3l-5.5 5.5M12 3l5.5 5.5" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"></path>
+              </svg>
+            </span>
+          </div>
+          <h3 id="detailName" class="text-lg font-extrabold text-slate-900 leading-tight break-words">업체명</h3>
+        </div>
+        <div class="flex flex-col items-end gap-1 shrink-0">
+          <button id="favToggleBtn" type="button" class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 text-xs font-extrabold whitespace-nowrap">☆ 단골등록</button>
+          <button id="closeDetailBtn" type="button" class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 text-xs font-bold whitespace-nowrap">← 목록</button>
+        </div>
+      </div>
+
+      <p id="detailCategory" class="text-[11px] text-slate-500 mb-0.5">카테고리</p>
+      <p id="detailAddress" class="text-xs text-slate-700 font-medium mb-3 leading-snug">주소 정보</p>
+
+      <div class="grid grid-cols-3 gap-2 mb-3">
+        <a id="detailCallBtn" href="#" class="flex items-center justify-center gap-1 py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-xs shadow-sm active:scale-95 transition">📞 전화</a>
+        <button id="walkRouteBtn" type="button" class="flex items-center justify-center gap-1 py-2.5 rounded-xl bg-slate-800 text-white font-bold text-xs shadow-sm active:scale-95 transition">🚶 도보</button>
+        <button id="carRouteBtn" type="button" class="flex items-center justify-center gap-1 py-2.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs shadow-sm active:scale-95 transition">🚚 차량</button>
+      </div>
+
+      <!-- 도보 안내 결과 -->
+      <div id="routePanel" class="hidden bg-slate-900 text-white rounded-2xl p-3 mb-3 fade-in">
+        <div class="flex items-center justify-between gap-2 mb-1">
+          <span class="text-[11px] font-bold text-amber-400">🚶 도보 안내</span>
+          <div class="flex items-center gap-1">
+            <button id="routeSpeakBtn" type="button" class="px-2 py-0.5 rounded-lg bg-slate-800 text-amber-300 text-[11px] font-bold">🔊 다시 듣기</button>
+            <button id="routeMuteBtn" type="button" class="px-2 py-0.5 rounded-lg bg-slate-800 text-slate-300 text-[11px] font-bold">🔈 소리 끄기</button>
+            <button id="routeCloseBtn" type="button" class="px-2 py-0.5 rounded-lg bg-slate-800 text-slate-400 text-[11px] font-bold">✕</button>
+          </div>
+        </div>
+        <div class="flex items-end gap-2">
+          <span id="routeDuration" class="text-2xl font-black leading-none">약 6분</span>
+          <span id="routeDistance" class="text-sm font-bold text-slate-300 mb-0.5">420m</span>
+          <span id="routeArrive" class="ml-auto text-[11px] font-bold text-emerald-400 mb-0.5">14:05 도착</span>
+        </div>
+        <p id="routeBase" class="mt-1.5 text-[11px] text-slate-400 leading-snug">도보 인도 기준</p>
+      </div>
+
+      <!-- 현장 메모 & 별점 -->
+      <div class="bg-slate-50 rounded-2xl p-3 border border-slate-200/80">
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-xs font-bold text-slate-700">📌 현장 메모 (취급자재·오픈시간·계좌)</span>
+          <div id="starRating" class="flex items-center gap-0.5 text-sm cursor-pointer">
+            <span data-star="1">☆</span><span data-star="2">☆</span><span data-star="3">☆</span><span data-star="4">☆</span><span data-star="5">☆</span>
+          </div>
+        </div>
+        <div class="flex gap-1.5">
+          <input id="memoInput" type="text" enterkeyhint="done" placeholder="예: 동배관/보온재 상시보유, 07:00 오픈, 주차편함"
+            class="flex-1 min-w-0 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:border-amber-500" />
+          <button id="saveMemoBtn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-900 text-amber-400 font-bold text-xs shrink-0 active:scale-95 transition">저장</button>
+        </div>
+        <p id="memoSavedHint" class="hidden mt-1.5 text-[11px] font-bold text-emerald-600">저장했어요</p>
+      </div>
+
+      <p class="mt-3 text-[10.5px] text-slate-400 leading-relaxed">
+        영업시간은 카카오맵에 등록된 정보가 없어 평일 6시 30분~18시 30분 기준으로 추정한 값이에요. 방문 전에 전화로 확인하세요.
+      </p>
+    </div>
+  </section>
+
+  <!-- 토스트 -->
+  <div id="toast" class="hidden fixed left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-xl bg-slate-900/95 text-white text-xs font-bold shadow-xl max-w-[86vw] text-center leading-snug"></div>
+
+  <script>
+  /* =========================================================================
+     자재SOS — 철물·공구·자재상 찾기
+     · 카카오 로컬(키워드) 검색으로 실제 자재상을 불러온다
+     · 도보는 실제 보행 경로(OSRM 보행 서버)를 그리고, 차분한 여성 목소리로 안내한다
+     · 차량은 티맵 앱으로 넘기고, 없으면 카카오맵 차량 길찾기로 대신한다
+     · 단골거래처·현장 메모·별점은 기기에 저장한다(localStorage)
+     ========================================================================= */
+  const KAKAO_JS_KEY = '560058eeac56bf51018986bbd66d431c'; // kiyoung762-design.github.io 도메인 등록된 키
+  const MAX_PLACES = 120;   // 한 번에 받아 두는 최대 업체 수
+  const MAX_MARKERS = 70;   // 지도에 그리는 최대 마커 수(가까운 순)
+  const WALK_SPEED_MPS = 1.12;  // 분당 약 67m
+
+  const CATEGORIES = {
+    ALL: {
+      label: '전체', chip: '전체', emoji: '', color: '#f59e0b',
+      badgeBg: 'bg-amber-100 text-amber-800', mapChipBg: 'text-slate-900',
+      keywords: ['철물점', '건자재', '전기자재', '페인트', '배관자재', '공구', '에어컨자재']
+    },
+    HARDWARE: {
+      label: '일반철물점', chip: '🔧 일반철물점', emoji: '🔧', color: '#ea580c',
+      badgeBg: 'bg-orange-100 text-orange-800', keywords: ['철물점', '만물철물', '생활철물']
+    },
+    BUILDING: {
+      label: '건자재', chip: '🧱 건자재', emoji: '🧱', color: '#65a30d',
+      badgeBg: 'bg-lime-100 text-lime-800', keywords: ['건자재', '건축자재', '목재', '석고보드', '합판']
+    },
+    ELECTRIC: {
+      label: '전기', chip: '⚡ 전기', emoji: '⚡', color: '#ca8a04',
+      badgeBg: 'bg-yellow-100 text-yellow-800', keywords: ['전기자재', '조명', '전선', '차단기']
+    },
+    PAINT: {
+      label: '페인트', chip: '🎨 페인트', emoji: '🎨', color: '#9333ea',
+      badgeBg: 'bg-purple-100 text-purple-800', keywords: ['페인트', '도료', '실리콘', '방수자재']
+    },
+    HVAC_PIPE: {
+      label: '설비·배관', chip: '🚰 설비·배관', emoji: '🚰', color: '#2563eb',
+      badgeBg: 'bg-blue-100 text-blue-800', keywords: ['설비자재', '배관자재', '보온재', '보일러부속', '위생도기']
+    },
+    AC: {
+      label: '에어컨자재', chip: '❄️ 에어컨자재', emoji: '❄️', color: '#0891b2',
+      badgeBg: 'bg-cyan-100 text-cyan-800',
+      keywords: ['에어컨자재', '냉동공조자재', '동배관', '냉매가스', '실외기', '환기자재', '덕트']
+    },
+    TOOL_BOLT: {
+      label: '공구·볼트', chip: '🔩 공구·볼트', emoji: '🔩', color: '#475569',
+      badgeBg: 'bg-slate-200 text-slate-700', keywords: ['공구상', '전동공구', '볼트너트', '앵커', '용접자재']
+    }
+  };
+
+  const state = {
+    map: null,
+    ps: null,
+    geocoder: null,
+    userPos: null,               // { lat, lng } — 실제 내 위치
+    centerPos: { lat: 35.1901, lng: 126.8242 },  // 지도 중심(광주 광산구 수완지구 기본값)
+    category: 'ALL',
+    radius: 3000,
+    openNowOnly: false,
+    activeTab: 'NEARBY',
+    places: [],
+    markers: [],
+    markerEls: new Map(),
+    userOverlay: null,
+    routeObjs: [],
+    selectedPlace: null,
+    sheetExpanded: false,
+    deferredPrompt: null,
+    searching: false,
+    searchToken: 0,
+    areaLabel: '',
+    lastRoute: null,             // { placeId, coords, mode, meters, seconds, real }
+    hintShownOnce: false
+  };
+
+  /* ------------------------------ 공통 유틸 ------------------------------ */
+  const $ = (id) => document.getElementById(id);
+
+  function esc(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function haversine(lat1, lng1, lat2, lng2) {
+    const R = 6371000, toRad = (d) => (d * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1), dLng = toRad(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return Math.round(2 * R * Math.asin(Math.sqrt(a)));
+  }
+
+  function fmtDistance(m) {
+    const n = Number(m);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    return n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}km` : `${Math.round(n)}m`;
+  }
+
+  function fmtClock(date) {
+    const h = date.getHours(), m = date.getMinutes();
+    const ampm = h < 12 ? '오전' : '오후';
+    const hh = h % 12 === 0 ? 12 : h % 12;
+    return `${ampm} ${hh}:${String(m).padStart(2, '0')}`;
+  }
+
+  let toastTimer = null;
+  function toast(msg, ms = 2300) {
+    const el = $('toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    el.classList.add('toast-in');
+    el.style.bottom = `${($('bottomSheet') ? $('bottomSheet').offsetHeight : 240) + 16}px`;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), ms);
+  }
+
+  /* --------------------------- 저장소(단골·메모) --------------------------- */
+  const META_KEY = 'jajaesos_meta_v1';
+
+  function getAllMeta() {
+    try {
+      const raw = localStorage.getItem(META_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch (e) { return {}; }
+  }
+
+  function getPlaceMeta(id) {
+    const all = getAllMeta();
+    return all[id] || { star: 0, memo: '', isFav: false, placeData: null };
+  }
+
+  function savePlaceMeta(place, updates) {
+    try {
+      const all = getAllMeta();
+      const prev = all[place.id] || { star: 0, memo: '', isFav: false, placeData: null };
+      all[place.id] = {
+        ...prev,
+        ...updates,
+        placeData: {
+          id: place.id,
+          place_name: place.place_name,
+          category_name: place.category_name,
+          road_address_name: place.road_address_name || '',
+          address_name: place.address_name || '',
+          phone: place.phone || '',
+          x: place.x,
+          y: place.y,
+          _cat: place._cat || classifyPlace(place),
+          _savedAt: Date.now()
+        }
+      };
+      localStorage.setItem(META_KEY, JSON.stringify(all));
+      updateFavCount();
+    } catch (e) { console.error(e); }
+  }
+
+  function removePlaceMeta(id) {
+    try {
+      const all = getAllMeta();
+      if (!all[id]) return;
+      all[id].isFav = false;
+      localStorage.setItem(META_KEY, JSON.stringify(all));
+      updateFavCount();
+    } catch (e) { console.error(e); }
+  }
+
+  function getFavoritePlaces() {
+    const all = getAllMeta();
+    const origin = searchOrigin();
+    return Object.values(all)
+      .filter((item) => item.isFav && item.placeData && item.placeData.y && item.placeData.x)
+      .map((item) => {
+        const p = { ...item.placeData };
+        p._cat = p._cat || classifyPlace(p);
+        p._status = estimateStatus(p);
+        p.distance = haversine(origin.lat, origin.lng, Number(p.y), Number(p.x));
+        p._distance = p.distance;
+        return p;
+      })
+      .sort((a, b) => a._distance - b._distance);
+  }
+
+  function updateFavCount() {
+    const n = getFavoritePlaces().length;
+    const el = $('favCount');
+    if (el) el.textContent = n;
+  }
+
+  /* ----------------------------- 영업 상태 추정 ----------------------------
+     카카오 로컬 검색은 영업시간을 주지 않는다. 그래서 '추정'이라고 밝히고
+     평일 6:30~18:30 / 토 8~15시 / 일 휴무로만 가늠한다. 지어내지 않는다. */
+  function estimateStatus(place) {
+    const name = (place && place.place_name) || '';
+    const now = new Date();
+    const day = now.getDay();
+    const hour = now.getHours() + now.getMinutes() / 60;
+    if (/(24시|24시간|24\s*H)/i.test(name)) return { isOpen: true, text: '24시 영업', est: false };
+    if (day === 0) return { isOpen: false, text: '일요 휴무 추정', est: true };
+    if (day === 6) {
+      return (hour >= 8 && hour <= 15)
+        ? { isOpen: true, text: '토요 영업중 추정', est: true }
+        : { isOpen: false, text: '영업 종료 추정', est: true };
+    }
+    return (hour >= 6.5 && hour <= 18.5)
+      ? { isOpen: true, text: '영업중 추정', est: true }
+      : { isOpen: false, text: '영업 종료 추정', est: true };
+  }
+
+  /* ------------------------------ 업종 분류 ------------------------------- */
+  function classifyPlace(place) {
+    const t = `${place.place_name || ''} ${place.category_name || ''}`;
+    // 에어컨·냉동공조 자재를 설비·배관보다 먼저 본다(동배관·공조자재는 에어컨 쪽 업종)
+    if (/에어컨|냉동|냉매|공조|환기|덕트|실외기|히트펌프|냉장|동배관|냉온수/.test(t)) return 'AC';
+    if (/배관|설비|보온|단열|보일러|위생|도기|수전|밸브|후렉스|급수|배수|난방|온수/.test(t)) return 'HVAC_PIPE';
+    if (/전기|전선|조명|차단기|분전|케이블|LED|변압|스위치|콘센트|배전/.test(t)) return 'ELECTRIC';
+    if (/페인트|도료|실리콘|방수|코킹|퍼티|락카|에폭시|시너/.test(t)) return 'PAINT';
+    if (/볼트|너트|앵커|공구|전동|용접|절단|드릴|그라인더|타카|체인|와이어|철물기계/.test(t)) return 'TOOL_BOLT';
+    if (/건재|건축자재|목재|석고|합판|시멘트|벽돌|타일|철근|각파이프|판넬|골재/.test(t)) return 'BUILDING';
+    return 'HARDWARE';
+  }
+
+  // 자재상과 상관없는 업종 걸러내기(문구점·편의점 등이 '공구' 키워드로 섞여 들어온다)
+  const IRRELEVANT_RE = /문구|완구|팬시|편의점|백화점|약국|부동산|식당|음식|카페|미용|세탁|은행|주유|노래|PC방|헬스|학원/;
+
+  /* -------------------------------- TTS -----------------------------------
+     급똥·고기없소와 같은 방식 — 기기에서 가장 차분한 여성 한국어 목소리를
+     점수로 골라 쓴다(Google 한국어 > Yuna > 기기 여성 > 기타). 속도 0.94/0.92,
+     방위는 화면 화살표로만 보여 주고 음성에는 넣지 않는다.                  */
+  const TTS_MUTE_KEY = 'jajaesos_tts_muted';
+  const TTS = { muted: false, lastText: '', started: false, promptTimer: null, voice: null, voices: [], retried: false, carTimer: null, logged: null };
+  try { TTS.muted = localStorage.getItem(TTS_MUTE_KEY) === '1'; } catch (e) {}
+
+  function ttsSupported() {
+    return typeof window.speechSynthesis !== 'undefined' && typeof window.SpeechSynthesisUtterance !== 'undefined';
+  }
+  function voiceName(v) { return `${(v && v.name) || ''} ${(v && v.voiceURI) || ''}`.trim().toLowerCase(); }
+
+  function voiceGender(v) {
+    const nm = voiceName(v);
+    if (/male|남성|남자|injoon|인준|gildong|길동|bongjin|봉진|gookmin|국민|junwoo|준우|minsu|민수/.test(nm)
+      && !/female|여성|여자/.test(nm)) return 'male';
+    if (/female|woman|여성|여자|yuna|유나|sunhi|선희|heami|희미|jimin|지민|seohyeon|서현|yujin|유진|hyunsu|현수|sora|소라/.test(nm)) return 'female';
+    return 'unknown';
+  }
+  function voiceExcluded(v) {
+    if (!v) return true;
+    const lang = String(v.lang || '').replace('_', '-').toLowerCase();
+    if (!/^ko(-|$)/.test(lang)) return true;
+    return /espeak|pico|robot|기계/.test(voiceName(v));
+  }
+  function voiceScore(v) {
+    if (!v) return -1;
+    const lang = String(v.lang || '').replace('_', '-').toLowerCase();
+    const nm = voiceName(v);
+    let s = 20;
+    if (/google/.test(nm)) s += 60;
+    if (/yuna|유나/.test(nm)) s += 55;
+    if (/sunhi|선희|heami|희미|jimin|지민|seohyeon|서현|yujin|유진|hyunsu|현수/.test(nm)) s += 45;
+    if (/female|woman|여성|여자/.test(nm)) s += 40;
+    if (/samsung|삼성/.test(nm)) s += 12;
+    if (/natural|neural|premium|enhanced|wavenet|studio|hd/.test(nm)) s += 30;
+    if (voiceGender(v) === 'male') s -= 45;
+    if (lang === 'ko-kr') s += 6;
+    if (!v.localService) s += 2;
+    return s;
+  }
+  function koreanVoices() {
+    try {
+      return (window.speechSynthesis.getVoices() || [])
+        .map((v, i) => ({ v, i, s: voiceScore(v) }))
+        .filter((x) => !voiceExcluded(x.v))
+        .sort((a, b) => (b.s - a.s) || (a.i - b.i))
+        .map((x) => x.v);
+    } catch (e) { return []; }
+  }
+  function pickKoreanVoice() {
+    const list = koreanVoices();
+    if (list.length) TTS.voices = list;
+    const pick = list[0] || TTS.voice || null;
+    if (pick && pick !== TTS.logged) {
+      TTS.logged = pick;
+      console.info('[자재음성] 목소리 선택 →', pick.name, '|', pick.lang, '|', voiceGender(pick), '| 점수', voiceScore(pick),
+        '| 후보', list.length ? list.map((v) => v.name).join(' / ') : '(없음 — 기기 기본 목소리)');
+    }
+    return pick;
+  }
+  function nextVoice() {
+    const list = (TTS.voices && TTS.voices.length) ? TTS.voices : koreanVoices();
+    TTS.voices = list;
+    const i = list.indexOf(TTS.voice);
+    const nx = list[i + 1] || null;
+    if (nx) TTS.voice = nx;
+    return nx;
+  }
+  if (ttsSupported()) {
+    const refreshVoices = () => {
+      const list = koreanVoices();
+      if (!list.length) return;
+      TTS.voices = list;
+    };
+    try { window.speechSynthesis.addEventListener('voiceschanged', refreshVoices); } catch (e) {}
+    refreshVoices();
+  }
+
+  // 받침에 따라 조사·서술격 조사 고르기
+  function endsWithBatchim(word) {
+    const t = String(word || '').trim();
+    if (!t) return false;
+    const c = t.charCodeAt(t.length - 1);
+    return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 !== 0;
+  }
+  const josa = (w, withB, withoutB) => (endsWithBatchim(w) ? withB : withoutB);
+  const copula = (w) => (endsWithBatchim(w) ? '이에요' : '예요');
+
+  // 화면 숫자를 귀로 듣기 좋게 (420m → 420미터, 1250m → 1킬로미터 250미터)
+  function speakDistance(meters) {
+    if (!Number.isFinite(meters)) return '';
+    const m = Math.max(10, Math.round(meters / 10) * 10);
+    if (m < 1000) return `${m}미터`;
+    const km = Math.floor(m / 1000), rest = m % 1000;
+    if (rest < 100) return `${km}킬로미터`;
+    return rest % 100 === 0 ? `${km}킬로미터 ${rest}미터` : `${km}킬로미터 ${Math.round(rest / 100) * 100}미터`;
+  }
+
+  /* 도보 안내 문장 — 완결된 대화체. 방위·영업시간은 지어내지 않는다. */
+  function buildWalkSpeech(place, opts) {
+    if (!place) return '';
+    opts = opts || {};
+    const name = String(place.place_name || '자재상').trim();
+    const meters = Number(opts.meters || place._distance || place.distance || 0);
+    const min = Math.max(1, Math.round(meters / 67));
+    const originKind = opts.originKind || (state.userPos ? 'user' : 'center');
+    const here = originKind === 'user' ? '여기서' : '지도에서 보시는 자리에서';
+    const out = [];
+
+    if (meters > 0 && meters < 25) {
+      out.push(`${name}${josa(name, '은', '는')} 바로 앞이에요. 금방 가요.`);
+    } else if (meters > 5000) {
+      out.push(`${name}${josa(name, '까지', '까지')}는 걸어가기에는 먼 곳이에요. 거리는 ${speakDistance(meters)} 정도예요.`);
+      out.push('아래 차량 버튼을 누르면 티맵으로 차량 안내를 열어 드려요.');
+    } else {
+      out.push(`${here} ${name}${josa(name, '까지', '까지')} 걸어서 ${min}분이면 도착해요.`);
+      out.push(`거리는 ${speakDistance(meters)} 정도예요.`);
+    }
+
+    // 영업시간 정보가 없으니 확인하라고만 말한다 (지어내지 않는다)
+    const hasPhone = !!(place.phone && String(place.phone).trim());
+    out.push(hasPhone
+      ? '영업시간은 등록된 정보가 없어서, 가시기 전에 전화로 한번 확인해 보세요.'
+      : '영업시간은 등록된 정보가 없어서, 가시기 전에 한번 확인해 보세요.');
+
+    return out.join(' ');
+  }
+
+  function speakWalk(text, manual) {
+    if (!text) return;
+    if (!ttsSupported()) {
+      if (manual) toast('이 브라우저에서는 음성 안내를 쓸 수 없어요');
+      return;
+    }
+    TTS.started = false;
+    TTS.retried = false;
+    clearTimeout(TTS.promptTimer);
+    try { window.speechSynthesis.cancel(); } catch (e) {}
+    speakWalkOnce(text, manual);
+    TTS.promptTimer = setTimeout(() => {
+      if (!TTS.started && !TTS.muted) toast('🔊 소리를 들으려면 다시 듣기를 눌러 주세요');
+    }, 1500);
+  }
+
+  function speakWalkOnce(text, manual) {
+    const voice = TTS.voice || pickKoreanVoice();
+    try {
+      const u = new SpeechSynthesisUtterance(text);
+      if (voice) { TTS.voice = voice; u.voice = voice; }
+      u.lang = (voice && voice.lang) || 'ko-KR';
+      u.rate = /google/.test(voiceName(voice)) ? 0.94 : 0.92; // 차분하게
+      u.pitch = 1;
+      u.volume = 1;
+      u.onstart = () => { TTS.started = true; };
+      u.onerror = (e) => {
+        const err = e && e.error;
+        if (err === 'interrupted' || err === 'canceled') return;
+        if (!TTS.retried && nextVoice()) {
+          TTS.retried = true;
+          speakWalkOnce(text, manual);
+        }
+      };
+      window.speechSynthesis.speak(u);
+    } catch (e) {
+      if (manual) toast('음성 안내를 시작하지 못했어요');
+    }
+  }
+
+  function paintTtsUI() {
+    const muteBtn = $('routeMuteBtn');
+    if (muteBtn) {
+      muteBtn.textContent = TTS.muted ? '🔇 소리 켜기' : '🔈 소리 끄기';
+      muteBtn.setAttribute('aria-pressed', TTS.muted ? 'true' : 'false');
+    }
+  }
+
+  function setTtsMuted(muted) {
+    TTS.muted = !!muted;
+    try { localStorage.setItem(TTS_MUTE_KEY, muted ? '1' : '0'); } catch (e) {}
+    if (TTS.muted) {
+      clearTimeout(TTS.promptTimer);
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+    }
+    paintTtsUI();
+  }
+
+  /* ------------------------------- 카카오 지도 ---------------------------- */
+  function loadKakaoSdk() {
+    return new Promise((resolve, reject) => {
+      if (window.kakao && window.kakao.maps) {
+        window.kakao.maps.load(() => resolve());
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${encodeURIComponent(KAKAO_JS_KEY)}&libraries=services&autoload=false`;
+      script.async = true;
+      script.onload = () => {
+        if (window.kakao && window.kakao.maps) window.kakao.maps.load(() => resolve());
+        else reject(new Error('kakao sdk unavailable'));
+      };
+      script.onerror = () => reject(new Error('kakao sdk load error'));
+      document.head.appendChild(script);
+    });
+  }
+
+  function initMap() {
+    const container = $('map');
+    container.innerHTML = '';
+    state.map = new kakao.maps.Map(container, {
+      center: new kakao.maps.LatLng(state.centerPos.lat, state.centerPos.lng),
+      level: 5
+    });
+    state.ps = new kakao.maps.services.Places();
+    state.geocoder = new kakao.maps.services.Geocoder();
+
+    kakao.maps.event.addListener(state.map, 'dragend', () => {
+      const c = state.map.getCenter();
+      state.centerPos = { lat: c.getLat(), lng: c.getLng() };
+      $('reSearchMapBtn').classList.remove('hidden');
+    });
+    // 지도를 손으로 옮기면 '현 지도 재검색'만 띄운다(자동 새로고침은 하지 않는다)
+    kakao.maps.event.addListener(state.map, 'zoom_changed', () => {
+      $('reSearchMapBtn').classList.remove('hidden');
+    });
+
+    $('mapLoading').classList.add('hidden');
+    locateUser(true);
+  }
+
+  function showMapError() {
+    $('mapLoading').classList.add('hidden');
+    const el = $('sdkError');
+    el.classList.remove('hidden');
+    el.classList.add('flex');
+  }
+  function hideMapError() {
+    const el = $('sdkError');
+    el.classList.add('hidden');
+    el.classList.remove('flex');
+  }
+
+  function locateUser(initialSearch) {
+    const fallback = () => {
+      if (initialSearch) runSearch({ reason: 'initial' });
+    };
+    if (!navigator.geolocation) { drawUserMarker(); fallback(); return; }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        state.userPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        state.centerPos = { ...state.userPos };
+        if (state.map) {
+          state.map.setCenter(new kakao.maps.LatLng(state.userPos.lat, state.userPos.lng));
+          drawUserMarker();
+        }
+        renderList();
+        fallback();
+      },
+      () => {
+        if (initialSearch) toast('위치를 못 받아 광주 광산구 기준으로 찾았어요');
+        drawUserMarker();
+        fallback();
+      },
+      { enableHighAccuracy: true, timeout: 6000, maximumAge: 30000 }
+    );
+  }
+
+  function drawUserMarker() {
+    if (!state.map) return;
+    if (state.userOverlay) state.userOverlay.setMap(null);
+    const pos = state.userPos || state.centerPos;
+    const content = `
+      <div style="position:relative;display:flex;align-items:center;justify-content:center;width:24px;height:24px;">
+        <span class="gps-pulse" style="position:absolute;width:24px;height:24px;border-radius:9999px;background:rgba(37,99,235,0.45);"></span>
+        <span style="position:relative;width:14px;height:14px;border-radius:9999px;background:#2563eb;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,0.35);"></span>
+      </div>`;
+    state.userOverlay = new kakao.maps.CustomOverlay({
+      position: new kakao.maps.LatLng(pos.lat, pos.lng),
+      content,
+      zIndex: 10,
+      yAnchor: 0.5
+    });
+    state.userOverlay.setMap(state.map);
+  }
+
+  /* ------------------------------ 검색 ----------------------------------- */
+  function searchOrigin() {
+    if (state.userPos && Number.isFinite(state.userPos.lat)) return state.userPos;
+    return state.centerPos;
+  }
+
+  function keywordSearchPage(keyword, opts) {
+    return new Promise((resolve) => {
+      if (!state.ps) { resolve([]); return; }
+      const params = {
+        location: new kakao.maps.LatLng(opts.lat, opts.lng),
+        radius: Math.min(20000, opts.radius),
+        sort: kakao.maps.services.SortBy.DISTANCE,
+        page: opts.page || 1,
+        size: 15
+      };
+      let done = false;
+      const finish = (data) => { if (!done) { done = true; resolve(data); } };
+      try {
+        state.ps.keywordSearch(keyword, (data, status) => {
+          finish(status === kakao.maps.services.Status.OK && Array.isArray(data) ? data : []);
+        }, params);
+      } catch (e) { finish([]); return; }
+      setTimeout(() => finish([]), 9000); // 응답이 없으면 넘어간다
+    });
+  }
+
+  function keywordBestGuess(query) {
+    return new Promise((resolve) => {
+      if (!state.ps) { resolve(null); return; }
+      let done = false;
+      const finish = (v) => { if (!done) { done = true; resolve(v); } };
+      try {
+        state.ps.keywordSearch(query, (data, status) => {
+          if (status === kakao.maps.services.Status.OK && data && data.length) {
+            const first = data[0];
+            finish({ lat: Number(first.y), lng: Number(first.x), label: first.place_name || query });
+          } else finish(null);
+        }, { size: 5 });
+      } catch (e) { finish(null); return; }
+      setTimeout(() => finish(null), 7000);
+    });
+  }
+
+  function addressSearch(query) {
+    return new Promise((resolve) => {
+      if (!state.geocoder) { resolve(null); return; }
+      let done = false;
+      const finish = (v) => { if (!done) { done = true; resolve(v); } };
+      try {
+        state.geocoder.addressSearch(query, (result, status) => {
+          if (status === kakao.maps.services.Status.OK && result && result.length) {
+            const first = result[0];
+            finish({ lat: Number(first.y), lng: Number(first.x), label: first.address_name || query });
+          } else finish(null);
+        });
+      } catch (e) { finish(null); return; }
+      setTimeout(() => finish(null), 7000);
+    });
+  }
+
+  // 검색어에서 중심 좌표 찾기 — 주소 → 장소명 → 낱말 순서로 시도
+  async function resolveQueryCenter(q) {
+    const addr = await addressSearch(q);
+    if (addr) return { ...addr, kind: 'address' };
+    const best = await keywordBestGuess(q);
+    if (best) return { ...best, kind: 'place' };
+    const tokens = q.split(/\s+/).filter((t) => t.length >= 2);
+    for (const t of tokens) {
+      const r = await keywordBestGuess(t);
+      if (r) return { ...r, kind: 'token', token: t };
+    }
+    return null;
+  }
+
+  let renderQueued = false;
+  function queueRender() {
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(() => {
+      renderQueued = false;
+      renderMarkers();
+      renderList();
+    });
+  }
+
+  async function runSearch(opts) {
+    opts = opts || {};
+    if (!state.map || !state.ps) return;
+    const token = ++state.searchToken;
+    const searchCenter = { ...state.centerPos };
+    state.searching = true;
+    state.lastRoute = null;
+    closeRoutePanel();
+    $('reSearchMapBtn').classList.add('hidden');
+    switchBottomTab('NEARBY', true);
+    closeDetailView();
+
+    const keywords = [];
+    if (opts.extraKeywords) opts.extraKeywords.forEach((k) => { if (k) keywords.push(k); });
+    CATEGORIES[state.category].keywords.forEach((k) => { if (!keywords.includes(k)) keywords.push(k); });
+
+    const pool = new Map();
+
+    // 첫 키워드는 응답을 기다려 목록을 빨리 띄우고, 나머지는 이어 붙인다
+    renderLoading();
+    for (let ki = 0; ki < keywords.length; ki++) {
+      if (token !== state.searchToken) return;
+      const kw = keywords[ki];
+      const first = await keywordSearchPage(kw, { lat: searchCenter.lat, lng: searchCenter.lng, radius: state.radius, page: 1 });
+      mergeResults(pool, first, searchCenter);
+      queueRender();
+      if (first.length === 15 && pool.size < MAX_PLACES) {
+        const second = await keywordSearchPage(kw, { lat: searchCenter.lat, lng: searchCenter.lng, radius: state.radius, page: 2 });
+        mergeResults(pool, second, searchCenter);
+        queueRender();
+      }
+    }
+
+    if (token !== state.searchToken) return;
+    state.searching = false;
+    state.places = Array.from(pool.values());
+    applyFiltersAndSort();
+    renderMarkers();
+    renderList();
+    if (!state.places.length) {
+      // 반경 안에 아무것도 없으면 넓혀 보라고 알려 준다
+      toast('이 근처에서는 찾지 못했어요. 반경을 넓히거나 지도를 옮겨 보세요', 3000);
+    }
+  }
+
+  function mergeResults(pool, list, center) {
+    (list || []).forEach((item) => {
+      if (!item || !item.id || !item.y || !item.x) return;
+      if (pool.has(item.id)) return;
+      if (pool.size >= MAX_PLACES) return;
+      if (IRRELEVANT_RE.test(item.category_name || '')) return;
+      const lat = Number(item.y), lng = Number(item.x);
+      const dist = Number.isFinite(Number(item.distance))
+        ? Number(item.distance)
+        : haversine(center.lat, center.lng, lat, lng);
+      if (dist > state.radius + 30) return;  // 카카오가 살짝 밖을 주기도 한다
+      const place = {
+        id: String(item.id),
+        place_name: item.place_name,
+        category_name: item.category_name,
+        phone: item.phone || '',
+        address_name: item.address_name || '',
+        road_address_name: item.road_address_name || '',
+        place_url: item.place_url || '',
+        y: lat,
+        x: lng,
+        distance: Math.round(dist),
+        _distance: Math.round(dist),
+        _cat: (state.category !== 'ALL' ? state.category : classifyPlace(item)),
+        _status: estimateStatus(item)
+      };
+      pool.set(place.id, place);
+    });
+  }
+
+  function applyFiltersAndSort() {
+    let list = state.places.slice();
+    if (state.openNowOnly) list = list.filter((p) => p._status && p._status.isOpen);
+    list.sort((a, b) => (a._distance || 0) - (b._distance || 0));
+    state.places = list;
+  }
+
+  /* ------------------------------- 렌더 ---------------------------------- */
+  function renderLoading() {
+    const listEl = $('placeList');
+    if (!listEl) return;
+    listEl.innerHTML = `
+      <div class="pt-4 space-y-3">
+        ${[0, 1, 2, 3].map(() => `
+          <div class="flex items-start gap-2">
+            <div class="flex-1 space-y-1.5">
+              <div class="skeleton h-3 w-28"></div>
+              <div class="skeleton h-4 w-40"></div>
+              <div class="skeleton h-3 w-52"></div>
+            </div>
+            <div class="skeleton h-4 w-10"></div>
+          </div>`).join('')}
+        <p class="pt-1 text-center text-xs text-slate-400">주변 자재상을 찾고 있어요…</p>
+      </div>`;
+  }
+
+  function renderMarkers() {
+    if (!state.map) return;
+    state.markers.forEach((m) => m.setMap(null));
+    state.markers = [];
+    state.markerEls.clear();
+
+    const source = state.activeTab === 'FAV' ? getFavoritePlaces() : state.places;
+    const shown = source.slice(0, MAX_MARKERS);
+
+    shown.forEach((place) => {
+      const cat = CATEGORIES[place._cat] || CATEGORIES.HARDWARE;
+      const meta = getPlaceMeta(place.id);
+      const isSelected = state.selectedPlace && state.selectedPlace.id === place.id;
+      const isOpen = place._status ? place._status.isOpen : true;
+      const name = String(place.place_name || '').slice(0, 8);
+      const el = document.createElement('div');
+      el.className = `shop-marker${isSelected ? ' selected' : ''}${isOpen ? '' : ' dim'}`;
+      el.style.background = cat.color;
+      el.innerHTML = `<span>${meta.isFav ? '⭐' : (cat.emoji || '🛠️')}</span><span>${esc(name)}</span>`;
+      el.addEventListener('click', () => selectPlace(place));
+
+      const overlay = new kakao.maps.CustomOverlay({
+        position: new kakao.maps.LatLng(place.y, place.x),
+        content: el,
+        yAnchor: 1.35,
+        zIndex: isSelected ? 25 : 5
+      });
+      overlay.setMap(state.map);
+      state.markers.push(overlay);
+      state.markerEls.set(String(place.id), el);
+    });
+  }
+
+  function renderList() {
+    const listEl = $('placeList');
+    if (!listEl) return;
+    if (state.searching) return; // 스켈레톤 유지
+    if (state.activeTab === 'FAV') { renderFavoriteList(); return; }
+
+    $('resultCount').textContent = state.places.length;
+    updateFavCount();
+    updateAreaPill();
+
+    if (!state.places.length) {
+      listEl.innerHTML = `
+        <div class="py-10 text-center">
+          <div class="text-3xl mb-2">🔍</div>
+          <p class="text-sm font-bold text-slate-600 mb-1">이 조건에 맞는 자재상이 없어요</p>
+          <p class="text-xs text-slate-400 leading-relaxed">반경을 넓히거나 <b>영업중만</b>을 풀어 보세요.<br />지도를 현장 근처로 옮기고 <b>현 지도 재검색</b>을 눌러도 돼요.</p>
+        </div>`;
+      return;
+    }
+
+    listEl.innerHTML = state.places.map((p) => listItemHtml(p)).join('') + listFootnoteHtml();
+    bindListItemClicks();
+  }
+
+  function listItemHtml(p) {
+    const cat = CATEGORIES[p._cat] || CATEGORIES.HARDWARE;
+    const meta = getPlaceMeta(p.id);
+    const distText = fmtDistance(p._distance || p.distance);
+    const st = p._status || { isOpen: true, text: '영업중 추정' };
+    const statusBadge = st.isOpen
+      ? `<span class="text-[11px] font-bold text-emerald-600">● ${esc(st.text)}</span>`
+      : `<span class="text-[11px] font-semibold text-slate-400">● ${esc(st.text)}</span>`;
+    const addr = p.road_address_name || p.address_name || '';
+    return `
+      <div data-id="${esc(p.id)}" class="place-item py-3 flex items-start justify-between gap-3 cursor-pointer border-b border-slate-100 last:border-0 active:bg-slate-50 transition">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-1.5 mb-0.5 flex-wrap">
+            ${meta.isFav ? '<span class="text-xs">⭐</span>' : ''}
+            <span class="px-1.5 py-0.5 rounded text-[10px] font-bold ${cat.badgeBg}">${esc(cat.label)}</span>
+            ${statusBadge}
+            ${meta.star > 0 ? `<span class="text-[11px] font-bold text-amber-500">★${meta.star}</span>` : ''}
+          </div>
+          <div class="font-extrabold text-sm text-slate-900 truncate">${esc(p.place_name)}</div>
+          <div class="text-xs text-slate-500 truncate">${esc(addr)}</div>
+          ${meta.memo ? `<div class="mt-1 text-[11px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded inline-block truncate max-w-full">📌 ${esc(meta.memo)}</div>` : ''}
+        </div>
+        <div class="flex flex-col items-end shrink-0 gap-1.5">
+          ${distText ? `<span class="text-xs font-extrabold text-blue-600">${distText}</span>` : ''}
+          ${p.phone ? `<a href="tel:${esc(p.phone)}" data-stop="1" class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold active:scale-95 transition">전화</a>` : '<span class="text-[11px] text-slate-300">번호없음</span>'}
+        </div>
+      </div>`;
+  }
+
+  function listFootnoteHtml() {
+    const hidden = state.places.length > MAX_MARKERS
+      ? `<p class="pt-3 text-[11px] text-slate-400 text-center">지도에는 가까운 ${MAX_MARKERS}곳만 표시했어요</p>`
+      : '';
+    return hidden + `<p class="pt-3 pb-1 text-[10.5px] text-slate-400 leading-relaxed text-center">영업중 표시는 카카오맵에 영업시간 정보가 없어 평일 6:30~18:30 기준으로 추정한 값이에요. 방문 전에 전화로 확인하세요.</p>`;
+  }
+
+  function bindListItemClicks() {
+    document.querySelectorAll('.place-item').forEach((el) => {
+      el.addEventListener('click', (ev) => {
+        if (ev.target.closest('[data-stop]')) return;
+        const id = el.dataset.id;
+        const found = (state.activeTab === 'FAV' ? getFavoritePlaces() : state.places).find((p) => String(p.id) === id);
+        if (found) selectPlace(found);
+      });
+    });
+  }
+
+  function renderFavoriteList() {
+    const favs = getFavoritePlaces();
+    $('favCount').textContent = favs.length;
+    const listEl = $('placeList');
+    if (!favs.length) {
+      listEl.innerHTML = `
+        <div class="py-10 text-center">
+          <div class="text-3xl mb-2">⭐</div>
+          <p class="text-sm font-bold text-slate-600 mb-1">등록한 단골거래처가 없어요</p>
+          <p class="text-xs text-slate-400 leading-relaxed">자재상을 눌러 <b>☆ 단골등록</b>을 하면<br />여기에 모여 다음 현장에서도 바로 꺼내 쓸 수 있어요.</p>
+        </div>`;
+      return;
+    }
+    listEl.innerHTML = favs.map((p) => listItemHtml(p)).join('') +
+      `<p class="pt-3 pb-1 text-[10.5px] text-slate-400 text-center">단골거래처는 이 기기에만 저장돼요.</p>`;
+    bindListItemClicks();
+  }
+
+  function updateAreaPill() {
+    const pill = $('areaPill');
+    if (!pill) return;
+    if (!state.areaLabel) { pill.classList.add('hidden'); pill.classList.remove('flex'); return; }
+    pill.classList.remove('hidden');
+    pill.classList.add('flex');
+    $('areaName').textContent = state.areaLabel;
+    $('areaCount').textContent = `${state.places.length}곳`;
+  }
+
+  /* ------------------------------ 탭 전환 -------------------------------- */
+  function switchBottomTab(tab, silent) {
+    state.activeTab = tab;
+    if (!silent) closeDetailView();
+    const nearbyBtn = $('tabNearbyBtn');
+    const favBtn = $('tabFavBtn');
+    if (tab === 'NEARBY') {
+      nearbyBtn.className = 'px-2.5 py-1 rounded-xl text-xs font-extrabold bg-slate-900 text-amber-400 transition';
+      favBtn.className = 'px-2.5 py-1 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-600 transition';
+    } else {
+      favBtn.className = 'px-2.5 py-1 rounded-xl text-xs font-extrabold bg-slate-900 text-amber-400 transition';
+      nearbyBtn.className = 'px-2.5 py-1 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-600 transition';
+    }
+    renderMarkers();
+    renderList();
+  }
+
+  /* ------------------------------ 상세 보기 ------------------------------ */
+  function compassArrow(lat1, lng1, lat2, lng2) {
+    const toRad = (d) => (d * Math.PI) / 180;
+    const dLng = toRad(lng2 - lng1);
+    const y = Math.sin(dLng) * Math.cos(toRad(lat2));
+    const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) - Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLng);
+    return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+  }
+
+  function selectPlace(place) {
+    state.selectedPlace = place;
+    const cat = CATEGORIES[place._cat] || CATEGORIES.HARDWARE;
+    const meta = getPlaceMeta(place.id);
+
+    if (state.map && place.y && place.x) {
+      state.map.panTo(new kakao.maps.LatLng(place.y, place.x));
+    }
+
+    const badge = $('detailBadge');
+    badge.className = `px-2 py-0.5 rounded-md text-[11px] font-bold ${cat.badgeBg}`;
+    badge.textContent = cat.label;
+
+    const st = place._status || estimateStatus(place);
+    const statusEl = $('detailStatus');
+    statusEl.textContent = st.text;
+    statusEl.className = st.isOpen
+      ? 'px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-100 text-emerald-700'
+      : 'px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-200 text-slate-600';
+
+    $('detailDistance').textContent = fmtDistance(place._distance || place.distance);
+    $('detailName').textContent = place.place_name;
+    $('detailCategory').textContent = place.category_name || cat.label;
+    $('detailAddress').textContent = place.road_address_name || place.address_name || '주소 정보 없음';
+
+    // 방향 화살표 (음성에는 넣지 않고 화면에만)
+    const origin = searchOrigin();
+    const deg = compassArrow(origin.lat, origin.lng, Number(place.y), Number(place.x));
+    $('detailDirArrow').style.transform = `rotate(${deg}deg)`;
+
+    updateFavButtonUI(meta.isFav);
+
+    const callBtn = $('detailCallBtn');
+    if (place.phone) {
+      callBtn.href = `tel:${place.phone}`;
+      callBtn.classList.remove('opacity-40', 'pointer-events-none');
+    } else {
+      callBtn.href = '#';
+      callBtn.classList.add('opacity-40', 'pointer-events-none');
+    }
+
+    $('memoInput').value = meta.memo || '';
+    renderStars(meta.star || 0);
+    $('memoSavedHint').classList.add('hidden');
+    closeRoutePanel();
+
+    $('placeList').classList.add('hidden');
+    $('placeDetail').classList.remove('hidden');
+    expandSheet(true);
+    renderMarkers();
+  }
+
+  function updateFavButtonUI(isFav) {
+    const btn = $('favToggleBtn');
+    if (isFav) {
+      btn.textContent = '⭐ 단골';
+      btn.className = 'px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 text-xs font-extrabold whitespace-nowrap';
+    } else {
+      btn.textContent = '☆ 단골등록';
+      btn.className = 'px-2.5 py-1 rounded-lg bg-amber-100 text-amber-800 text-xs font-extrabold whitespace-nowrap';
+    }
+  }
+
+  function closeDetailView() {
+    state.selectedPlace = null;
+    closeRoutePanel();
+    $('placeDetail').classList.add('hidden');
+    $('placeList').classList.remove('hidden');
+  }
+
+  function renderStars(count) {
+    document.querySelectorAll('#starRating span').forEach((el) => {
+      const val = Number(el.dataset.star);
+      el.textContent = val <= count ? '★' : '☆';
+      el.className = val <= count ? 'text-amber-500' : 'text-slate-300';
+    });
+  }
+
+  /* --------------------------- 시트 펼치기/접기 --------------------------- */
+  function sheetPeek() { return Math.min(280, Math.max(230, Math.round(window.innerHeight * 0.30))); }
+  function sheetMax() { return Math.round(window.innerHeight * 0.68); }
+
+  function setSheetHeight(h) {
+    const sheet = $('bottomSheet');
+    sheet.style.height = `${h}px`;
+    $('floatingControls').style.bottom = `${h + 14}px`;
+  }
+
+  function expandSheet(force) {
+    state.sheetExpanded = (force === undefined || force === null) ? !state.sheetExpanded : !!force;
+    const h = state.sheetExpanded ? sheetMax() : sheetPeek();
+    setSheetHeight(h);
+    $('toggleSheetBtn').textContent = state.sheetExpanded ? '지도 넓게 ▼' : '펼치기 ▲';
+    if (!$('toast').classList.contains('hidden')) {
+      $('toast').style.bottom = `${h + 16}px`;
+    }
+  }
+
+  /* ------------------------------ 도보 경로 ------------------------------ */
+  function clearRouteObjs() {
+    state.routeObjs.forEach((o) => { try { o.setMap(null); } catch (e) {} });
+    state.routeObjs = [];
+  }
+
+  function closeRoutePanel() {
+    clearRouteObjs();
+    state.lastRoute = null;
+    const panel = $('routePanel');
+    if (panel) panel.classList.add('hidden');
+  }
+
+  async function fetchFootRoute(a, b) {
+    const url = `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`;
+    let timer = null;
+    try {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      if (ctrl) timer = setTimeout(() => ctrl.abort(), 8000);
+      const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+      if (timer) clearTimeout(timer);
+      if (!res.ok) return null;
+      const json = await res.json();
+      const rt = json.routes && json.routes[0];
+      if (!rt || !Number.isFinite(rt.distance)) return null;
+      const coords = (rt.geometry && Array.isArray(rt.geometry.coordinates))
+        ? rt.geometry.coordinates.map(([lng, lat]) => [lat, lng])
+        : null;
+      return { coords, distance: rt.distance, duration: rt.duration };
+    } catch (e) {
+      if (timer) clearTimeout(timer);
+      return null;
+    }
+  }
+
+  async function startWalkRoute() {
+    const place = state.selectedPlace;
+    if (!place) return;
+    const origin = searchOrigin();
+    const start = { lat: origin.lat, lng: origin.lng };
+    const end = { lat: Number(place.y), lng: Number(place.x) };
+    const originKind = state.userPos ? 'user' : 'center';
+
+    const panel = $('routePanel');
+    panel.classList.remove('hidden');
+    paintTtsUI();
+    $('routeDuration').textContent = '찾는 중';
+    $('routeDistance').textContent = fmtDistance(place._distance || place.distance);
+    $('routeArrive').textContent = '';
+    $('routeBase').textContent = '보행자 인도 기준 경로를 찾고 있어요…';
+
+    const straight = haversine(start.lat, start.lng, end.lat, end.lng);
+    let coords = [[start.lat, start.lng], [end.lat, end.lng]];
+    let meters = straight;
+    let seconds = straight / WALK_SPEED_MPS;
+    let real = false;
+
+    const got = await fetchFootRoute(start, end);
+    if (got) {
+      real = true;
+      if (got.coords) coords = got.coords;
+      meters = Math.round(got.distance);
+      seconds = got.duration > 0 ? got.duration : meters / WALK_SPEED_MPS;
+    }
+
+    const mins = Math.max(1, Math.round(seconds / 60));
+    const arrive = new Date(Date.now() + seconds * 1000);
+    $('routeDuration').textContent = `약 ${mins}분`;
+    $('routeDistance').textContent = fmtDistance(meters);
+    $('routeArrive').textContent = `${fmtClock(arrive)} 도착`;
+    $('routeBase').textContent = real
+      ? `보행자 인도 기준 · ${place.road_address_name || place.address_name || ''}`
+      : '직선 기준 · 정확한 인도 경로는 못 받았어요';
+
+    state.lastRoute = { placeId: place.id, meters, seconds, real, mode: 'walk', originKind, coords };
+    drawRouteOnMap(coords);
+
+    const text = buildWalkSpeech(place, { meters, originKind });
+    TTS.lastText = text;
+    if (!TTS.muted) speakWalk(text, false);
+  }
+
+  function drawRouteOnMap(coords) {
+    clearRouteObjs();
+    if (!state.map) return;
+    const path = coords.map(([lat, lng]) => new kakao.maps.LatLng(lat, lng));
+    const halo = new kakao.maps.Polyline({
+      path, strokeWeight: 11, strokeColor: '#ffffff', strokeOpacity: 0.95, strokeStyle: 'solid', zIndex: 30
+    });
+    halo.setMap(state.map);
+    const line = new kakao.maps.Polyline({
+      path, strokeWeight: 6, strokeColor: '#2563eb', strokeOpacity: 0.95, strokeStyle: 'solid', zIndex: 31
+    });
+    line.setMap(state.map);
+    state.routeObjs.push(halo, line);
+
+    const place = state.selectedPlace;
+    if (place) {
+      const pin = document.createElement('div');
+      pin.innerHTML = `<div style="background:#1d4ed8;color:#fff;font-size:11px;font-weight:900;padding:4px 9px;border-radius:9999px;border:2.5px solid #fff;box-shadow:0 6px 16px rgba(15,23,42,0.35);white-space:nowrap;">🏁 ${esc(String(place.place_name || '').slice(0, 10))}</div>`;
+      const destOverlay = new kakao.maps.CustomOverlay({
+        position: new kakao.maps.LatLng(Number(place.y), Number(place.x)),
+        content: pin, yAnchor: 1.3, zIndex: 40
+      });
+      destOverlay.setMap(state.map);
+      state.routeObjs.push(destOverlay);
+    }
+
+    const bounds = new kakao.maps.LatLngBounds();
+    coords.forEach(([lat, lng]) => bounds.extend(new kakao.maps.LatLng(lat, lng)));
+    state.map.setBounds(bounds);
+    // 하단 시트에 가리지 않게 위로 살짝 올린다
+    setTimeout(() => { try { state.map.panBy(0, 70); } catch (e) {} }, 120);
+  }
+
+  /* ------------------------------ 차량 경로(티맵) ------------------------- */
+  function kakaoWebRouteUrl(place) {
+    if (!place) return 'https://map.kakao.com/';
+    const name = String(place.place_name || '목적지').trim();
+    return `https://map.kakao.com/link/to/${encodeURIComponent(name)},${place.y},${place.x}`;
+  }
+
+  function tmapAppUrl(place) {
+    if (!place) return '';
+    const ua = navigator.userAgent || '';
+    const name = encodeURIComponent(String(place.place_name || '목적지').trim());
+    const lng = Number(place.x).toFixed(6);
+    const lat = Number(place.y).toFixed(6);
+    if (/iPhone|iPad|iPod/i.test(ua)) return `tmap://route?rGoName=${name}&rGoX=${lng}&rGoY=${lat}`;
+    if (/Android/i.test(ua)) {
+      const fallback = encodeURIComponent(kakaoWebRouteUrl(place));
+      return `intent://route?goalname=${name}&goalx=${lng}&goaly=${lat}#Intent;scheme=tmap;package=com.skt.tmap.ku;S.browser_fallback_url=${fallback};end`;
+    }
+    return '';
+  }
+
+  function navigateByCar() {
+    const place = state.selectedPlace;
+    if (!place) return;
+    const webUrl = kakaoWebRouteUrl(place);
+    const appUrl = tmapAppUrl(place);
+    if (!appUrl) {
+      window.open(webUrl, '_blank', 'noopener');
+      return;
+    }
+    let leftApp = false;
+    const onVis = () => { if (document.visibilityState === 'hidden') leftApp = true; };
+    document.addEventListener('visibilitychange', onVis);
+    clearTimeout(TTS.carTimer);
+    TTS.carTimer = setTimeout(() => {
+      document.removeEventListener('visibilitychange', onVis);
+      if (leftApp || document.visibilityState !== 'visible') return;
+      toast('🚚 티맵이 안 열려 카카오맵으로 안내해요');
+      setTimeout(() => { window.location.href = webUrl; }, 900);
+    }, 1500);
+    try {
+      window.location.href = appUrl;
+    } catch (e) {
+      clearTimeout(TTS.carTimer);
+      document.removeEventListener('visibilitychange', onVis);
+      window.location.href = webUrl;
+    }
+  }
+
+  /* -------------------------------- 이벤트 -------------------------------- */
+  function buildCategoryChips() {
+    const bar = $('categoryBar');
+    bar.innerHTML = Object.keys(CATEGORIES).map((key) => {
+      const c = CATEGORIES[key];
+      const active = key === state.category;
+      const base = 'cat-btn shrink-0 px-3 py-1.5 rounded-full text-[11.5px] font-extrabold shadow-md transition border';
+      const cls = active
+        ? `${base} bg-amber-500 text-slate-950 border-amber-600`
+        : `${base} bg-white/95 text-slate-700 border-white/70`;
+      return `<button type="button" data-cat="${key}" class="${cls}">${esc(c.chip)}</button>`;
+    }).join('');
+    bar.querySelectorAll('.cat-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (state.category === btn.dataset.cat) return;
+        state.category = btn.dataset.cat;
+        buildCategoryChips();
+        runSearch();
+      });
+    });
+  }
+
+  function setRadiusButtons() {
+    document.querySelectorAll('.rad-btn').forEach((btn) => {
+      const on = Number(btn.dataset.radius) === state.radius;
+      btn.className = on
+        ? 'rad-btn px-2 py-0.5 rounded-lg text-xs font-bold bg-slate-900 text-amber-400'
+        : 'rad-btn px-2 py-0.5 rounded-lg text-xs font-bold text-slate-600';
+    });
+  }
+
+  function bindUIEvents() {
+    $('tabNearbyBtn').addEventListener('click', () => switchBottomTab('NEARBY'));
+    $('tabFavBtn').addEventListener('click', () => switchBottomTab('FAV'));
+
+    document.querySelectorAll('.rad-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.radius = Number(btn.dataset.radius);
+        setRadiusButtons();
+        runSearch();
+      });
+    });
+
+    $('openNowBtn').addEventListener('click', (e) => {
+      state.openNowOnly = !state.openNowOnly;
+      e.currentTarget.className = state.openNowOnly
+        ? 'px-2.5 py-1.5 rounded-xl text-xs font-bold shadow-md border transition bg-emerald-600 text-white border-emerald-700'
+        : 'px-2.5 py-1.5 rounded-xl text-xs font-bold shadow-md border transition bg-white/95 text-slate-700 border-slate-200/80';
+      applyFiltersAndSort();
+      renderMarkers();
+      renderList();
+      if (state.openNowOnly && !state.places.length) toast('지금 시간엔 영업중으로 보이는 곳이 없어요');
+    });
+
+    $('reSearchMapBtn').addEventListener('click', () => {
+      state.areaLabel = '';
+      runSearch();
+    });
+
+    $('searchForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const q = $('keywordInput').value.trim();
+      if (!q) { runSearch(); return; }
+      if (!state.ps) return;
+      $('keywordInput').blur();
+      toast(`'${q}' 찾는 중…`, 1600);
+      const extra = [q];
+      q.split(/\s+/).forEach((t) => { if (t.length >= 2 && !extra.includes(t)) extra.push(t); });
+      const center = await resolveQueryCenter(q);
+      if (center) {
+        state.centerPos = { lat: center.lat, lng: center.lng };
+        state.areaLabel = center.label || q;
+        if (state.map) {
+          state.map.setCenter(new kakao.maps.LatLng(center.lat, center.lng));
+          state.map.setLevel(5);
+        }
+      } else {
+        state.areaLabel = q;
+        toast('그 지역을 찾지 못해 지금 지도 자리에서 찾아볼게요');
+      }
+      runSearch({ extraKeywords: extra.slice(0, 3) });
+    });
+
+    $('areaClearBtn').addEventListener('click', () => {
+      state.areaLabel = '';
+      $('keywordInput').value = '';
+      state.centerPos = state.userPos ? { ...state.userPos } : state.centerPos;
+      if (state.map && state.userPos) state.map.setCenter(new kakao.maps.LatLng(state.userPos.lat, state.userPos.lng));
+      runSearch();
+    });
+
+    $('gpsBtn').addEventListener('click', () => {
+      $('reSearchMapBtn').classList.add('hidden');
+      state.areaLabel = '';
+      locateUser(true);
+    });
+
+    $('installAppBtn').addEventListener('click', async () => {
+      if (state.deferredPrompt) {
+        state.deferredPrompt.prompt();
+        await state.deferredPrompt.userChoice;
+        state.deferredPrompt = null;
+        $('installAppBtn').classList.add('hidden');
+        return;
+      }
+      toast('브라우저 메뉴의 "홈 화면에 추가"를 눌러 설치하세요');
+    });
+
+    $('sheetHeader').addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      expandSheet();
+    });
+    $('toggleSheetBtn').addEventListener('click', () => expandSheet());
+    $('closeDetailBtn').addEventListener('click', () => { closeDetailView(); renderMarkers(); });
+
+    $('favToggleBtn').addEventListener('click', () => {
+      const place = state.selectedPlace;
+      if (!place) return;
+      const meta = getPlaceMeta(place.id);
+      const next = !meta.isFav;
+      if (next) savePlaceMeta(place, { isFav: true });
+      else removePlaceMeta(place.id);
+      updateFavButtonUI(next);
+      renderMarkers();
+      renderList();
+      toast(next ? '⭐ 단골거래처에 담았어요' : '단골거래처에서 뺐어요');
+    });
+
+    $('walkRouteBtn').addEventListener('click', startWalkRoute);
+    $('carRouteBtn').addEventListener('click', navigateByCar);
+
+    $('routeSpeakBtn').addEventListener('click', () => {
+      const place = state.selectedPlace;
+      if (!place) return;
+      if (TTS.muted) setTtsMuted(false);
+      const text = TTS.lastText || buildWalkSpeech(place, {
+        meters: (state.lastRoute && state.lastRoute.meters) || place._distance || place.distance,
+        originKind: state.userPos ? 'user' : 'center'
+      });
+      speakWalk(text, true);
+      toast('🔊 도보 안내를 읽어 드려요');
+    });
+    $('routeMuteBtn').addEventListener('click', () => {
+      setTtsMuted(!TTS.muted);
+      toast(TTS.muted ? '🔇 음성 안내를 껐어요' : '🔈 음성 안내를 켰어요');
+    });
+    $('routeCloseBtn').addEventListener('click', () => { closeRoutePanel(); renderMarkers(); });
+
+    const starEls = document.querySelectorAll('#starRating span');
+    starEls.forEach((starEl) => {
+      starEl.addEventListener('click', () => {
+        const place = state.selectedPlace;
+        if (!place) return;
+        const val = Number(starEl.dataset.star);
+        const meta = getPlaceMeta(place.id);
+        const next = meta.star === val ? 0 : val;  // 같은 별을 다시 누르면 해제
+        savePlaceMeta(place, { star: next });
+        renderStars(next);
+        renderList();
+        toast(next ? `★${next} 저장했어요` : '별점을 지웠어요', 1500);
+      });
+    });
+
+    $('saveMemoBtn').addEventListener('click', () => {
+      const place = state.selectedPlace;
+      if (!place) return;
+      const memo = $('memoInput').value.trim();
+      savePlaceMeta(place, { memo });
+      renderList();
+      const hint = $('memoSavedHint');
+      hint.classList.remove('hidden');
+      setTimeout(() => hint.classList.add('hidden'), 1800);
+      toast('📌 현장 메모를 저장했어요', 1600);
+    });
+
+    $('memoInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); $('saveMemoBtn').click(); }
+    });
+
+    $('retryMapBtn').addEventListener('click', () => {
+      hideMapError();
+      $('mapLoading').classList.remove('hidden');
+      boot();
+    });
+
+    // 하단 시트 드래그
+    const sheet = $('bottomSheet');
+    let dragStartY = 0, dragStartH = 0, dragging = false;
+    $('sheetHeader').addEventListener('touchstart', (e) => {
+      if (e.target.closest('button')) return;
+      dragging = true;
+      dragStartY = e.touches[0].clientY;
+      dragStartH = sheet.offsetHeight;
+      sheet.style.transition = 'none';
+    }, { passive: true });
+    window.addEventListener('touchmove', (e) => {
+      if (!dragging) return;
+      const dy = dragStartY - e.touches[0].clientY;
+      const h = Math.min(sheetMax() + 30, Math.max(120, dragStartH + dy));
+      setSheetHeight(h);
+      e.preventDefault();
+    }, { passive: false });
+    window.addEventListener('touchend', () => {
+      if (!dragging) return;
+      dragging = false;
+      sheet.style.transition = '';
+      const h = sheet.offsetHeight;
+      const mid = (sheetPeek() + sheetMax()) / 2;
+      state.sheetExpanded = h >= mid;
+      expandSheet(state.sheetExpanded);
+    });
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      state.deferredPrompt = e;
+      $('installAppBtn').classList.remove('hidden');
+    });
+
+    window.addEventListener('resize', () => {
+      if (state.sheetExpanded) setSheetHeight(sheetMax());
+      else setSheetHeight(sheetPeek());
+    });
+  }
+
+  /* --------------------------------- 시작 --------------------------------- */
+  async function boot() {
+    try {
+      await loadKakaoSdk();
+      $('mapLoading').classList.add('hidden');
+      hideMapError();
+      initMap();
+      if (!state.hintShownOnce) {
+        state.hintShownOnce = true;
+        setTimeout(() => toast('지도를 옮긴 뒤 ↻ 현 지도 재검색을 누르면 그 자리 주변을 찾아요', 3200), 2200);
+      }
+    } catch (e) {
+      showMapError();
+    }
+  }
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    buildCategoryChips();
+    setRadiusButtons();
+    setSheetHeight(sheetPeek());
+    bindUIEvents();
+    updateFavCount();
+    paintTtsUI();
+    renderList();
+    boot();
+  });
+  </script>
+</body>
+</html>
