@@ -328,7 +328,8 @@
     searchToken: 0,
     areaLabel: '',
     lastRoute: null,             // { placeId, coords, mode, meters, seconds, real }
-    hintShownOnce: false
+    hintShownOnce: false,
+    suppressReSearchUntil: 0
   };
 
   /* ------------------------------ 공통 유틸 ------------------------------ */
@@ -466,7 +467,7 @@
 
   /* ------------------------------ 업종 분류 ------------------------------- */
   // 자재·공구와 상관없는 업종(조경·천막·중장비·디자인 등 키워드에 걸려 딸려온 곳)
-  const NOT_MATERIAL_RE = /조경|천막|크레인|지게차|렌터카|이사|디자인|파티션|간판|인테리어|정원|화훼|주차|충전소|카센터|타이어|정비|중장비|철거|운송|물류|부동산|식당|카페|미용|세탁|은행|병원|약국|편의점|문구|학원|노래|숙박|펜션|모텔|골프|헬스|수영|산업단지|관리공단|산단관리/;
+  const NOT_MATERIAL_RE = /조경|천막|크레인|지게차|펌프카|렌터카|이사|디자인|파티션|간판|인테리어|정원|화훼|주차|충전소|카센터|타이어|정비|중장비|철거|운송|물류|부동산|식당|카페|미용|세탁|은행|병원|약국|편의점|문구|학원|노래|숙박|펜션|모텔|골프|헬스|수영|산업단지|관리공단|산단관리|휴대폰|핸드폰|통신판매|건설(?!자재|기계|공업)/;
   // 이름에 자재 업종임을 알려 주는 말이 있는지(분류가 안 되면 이걸로 살린다)
   const MATERIAL_TOKEN_RE = /철물|공구|자재|철강|금속|스틸|볼트|너트|용접|전기|전선|조명|케이블|배관|설비|보온|단열|공조|냉동|냉매|에어컨|환기|덕트|페인트|도료|실리콘|방수|건재|건축|목재|석고|합판|시멘트|타일|판넬|상사|공업|산업|종합|상회|엔지니어링|ENG|테크|기업|유통|건업|세라믹|도기|수전|밸브|펌프|전자|계전|전동|앵커|연마|절단|배터리|밧데리|전구|소방|공압|호스/;
 
@@ -587,6 +588,7 @@
     if (m < 1000) return `${m}미터`;
     const km = Math.floor(m / 1000), rest = m % 1000;
     if (rest < 100) return `${km}킬로미터`;
+    if (rest % 50 === 0) return `${km}킬로미터 ${rest}미터`;
     return rest % 100 === 0 ? `${km}킬로미터 ${rest}미터` : `${km}킬로미터 ${Math.round(rest / 100) * 100}미터`;
   }
 
@@ -713,10 +715,10 @@
       kakao.maps.event.addListener(state.map, 'dragend', () => {
         const c = state.map.getCenter();
         state.centerPos = { lat: c.getLat(), lng: c.getLng() };
-        $('reSearchMapBtn').classList.remove('hidden');
+        if (Date.now() >= state.suppressReSearchUntil) $('reSearchMapBtn').classList.remove('hidden');
       });
       kakao.maps.event.addListener(state.map, 'zoom_changed', () => {
-        $('reSearchMapBtn').classList.remove('hidden');
+        if (Date.now() >= state.suppressReSearchUntil) $('reSearchMapBtn').classList.remove('hidden');
       });
     }, 1500);
 
@@ -736,6 +738,11 @@
     el.classList.remove('flex');
   }
 
+  // 프로그램이 지도를 움직이는 동안에는 '현 지도 재검색'을 띄우지 않는다
+  function suppressReSearch(ms) {
+    state.suppressReSearchUntil = Date.now() + (ms || 1500);
+  }
+
   function locateUser(initialSearch) {
     const fallback = () => {
       if (initialSearch) runSearch({ reason: 'initial' });
@@ -746,6 +753,7 @@
         state.userPos = { lat: pos.coords.latitude, lng: pos.coords.longitude };
         state.centerPos = { ...state.userPos };
         if (state.map) {
+          suppressReSearch(2000);
           state.map.setCenter(new kakao.maps.LatLng(state.userPos.lat, state.userPos.lng));
           drawUserMarker();
         }
@@ -1132,6 +1140,7 @@
     const meta = getPlaceMeta(place.id);
 
     if (state.map && place.y && place.x) {
+      suppressReSearch(1200);
       state.map.panTo(new kakao.maps.LatLng(place.y, place.x));
     }
 
@@ -1334,6 +1343,7 @@
 
     const bounds = new kakao.maps.LatLngBounds();
     coords.forEach(([lat, lng]) => bounds.extend(new kakao.maps.LatLng(lat, lng)));
+    suppressReSearch(1800);
     state.map.setBounds(bounds);
     // 하단 시트에 가리지 않게 위로 살짝 올린다
     setTimeout(() => { try { state.map.panBy(0, 70); } catch (e) {} }, 120);
@@ -1462,6 +1472,7 @@
         // 주소로 찾았으면 주소를, 장소로 찾았으면 사용자가 친 검색어를 지역 이름으로 쓴다
         state.areaLabel = center.kind === 'address' ? (center.label || q) : q;
         if (state.map) {
+          suppressReSearch(2500);
           state.map.setCenter(new kakao.maps.LatLng(center.lat, center.lng));
           state.map.setLevel(5);
         }
