@@ -59,6 +59,15 @@
       border-color: #fbbf24;
     }
     .shop-marker.dim { opacity: 0.5; }
+    /* 가까운 곳이 아닌 업체는 동그란 점으로만 (이름표가 겹치지 않게) */
+    .shop-dot {
+      width: 13px; height: 13px; border-radius: 9999px;
+      border: 2px solid #fff; cursor: pointer;
+      box-shadow: 0 2px 6px rgba(15,23,42,0.35);
+      transition: transform 0.15s ease;
+    }
+    .shop-dot.dim { opacity: 0.55; }
+    .shop-dot.selected { transform: scale(1.5); z-index: 30; }
 
     /* 하단 시트 */
     #bottomSheet { transition: height 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
@@ -1004,16 +1013,32 @@
 
     const source = state.activeTab === 'FAV' ? getFavoritePlaces() : state.places;
     const shown = source.slice(0, MAX_MARKERS);
+    const LABELED = 22;   // 이름표를 붙이는 가장 가까운 업체 수
 
-    shown.forEach((place) => {
+    shown.forEach((place, idx) => {
       const cat = CATEGORIES[place._cat] || CATEGORIES.HARDWARE;
       const meta = getPlaceMeta(place.id);
       const isSelected = state.selectedPlace && state.selectedPlace.id === place.id;
       const isOpen = place._status ? place._status.isOpen : true;
-      const name = String(place.place_name || '').slice(0, 8);
+      const compact = idx >= LABELED && !isSelected && !meta.isFav;
       const el = document.createElement('div');
-      el.className = `shop-marker${isSelected ? ' selected' : ''}${isOpen ? '' : ' dim'}`;
       el.style.background = cat.color;
+
+      if (compact) {
+        el.className = `shop-dot${isOpen ? '' : ' dim'}${isSelected ? ' selected' : ''}`;
+        el.title = place.place_name;
+        el.addEventListener('click', () => selectPlace(place));
+        const dot = new kakao.maps.CustomOverlay({
+          position: new kakao.maps.LatLng(place.y, place.x),
+          content: el, yAnchor: 0.5, zIndex: 4
+        });
+        dot.setMap(state.map);
+        state.markers.push(dot);
+        return;
+      }
+
+      const name = String(place.place_name || '').slice(0, 8);
+      el.className = `shop-marker${isSelected ? ' selected' : ''}${isOpen ? '' : ' dim'}`;
       el.innerHTML = `<span>${meta.isFav ? '⭐' : (cat.emoji || '🛠️')}</span><span>${esc(name)}</span>`;
       el.addEventListener('click', () => selectPlace(place));
 
