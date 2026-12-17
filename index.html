@@ -229,7 +229,7 @@
       <!-- 도보 안내 결과 -->
       <div id="routePanel" class="hidden bg-slate-900 text-white rounded-2xl p-3 mb-3 fade-in">
         <div class="flex items-center justify-between gap-2 mb-1">
-          <span class="text-[11px] font-bold text-amber-400">🚶 도보 안내</span>
+          <span id="routeTitle" class="text-[11px] font-bold text-amber-400">🚶 도보 안내</span>
           <div class="flex items-center gap-1">
             <button id="routeSpeakBtn" type="button" class="px-2 py-0.5 rounded-lg bg-slate-800 text-amber-300 text-[11px] font-bold">🔊 다시 듣기</button>
             <button id="routeMuteBtn" type="button" class="px-2 py-0.5 rounded-lg bg-slate-800 text-slate-300 text-[11px] font-bold">🔈 소리 끄기</button>
@@ -1545,8 +1545,12 @@
     if (panel) panel.classList.add('hidden');
   }
 
-  async function fetchFootRoute(a, b) {
-    const url = `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`;
+  // 도보는 보행 전용 서버, 차량은 차량 서버에서 실제 경로를 받는다
+  async function fetchRoute(mode, a, b) {
+    const base = mode === 'drive'
+      ? 'https://router.project-osrm.org/route/v1/driving'
+      : 'https://routing.openstreetmap.de/routed-foot/route/v1/foot';
+    const url = `${base}/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`;
     let timer = null;
     try {
       const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -1567,9 +1571,11 @@
     }
   }
 
-  async function startWalkRoute() {
+  // 도보·차량 공통 경로 안내 — 차량은 티맵이 없을 때 지도에 그려 보여 준다
+  async function startRoute(mode) {
     const place = state.selectedPlace;
     if (!place) return;
+    const isDrive = mode === 'drive';
     const origin = searchOrigin();
     const start = { lat: origin.lat, lng: origin.lng };
     const end = { lat: Number(place.y), lng: Number(place.x) };
@@ -1578,23 +1584,27 @@
     const panel = $('routePanel');
     panel.classList.remove('hidden');
     paintTtsUI();
+    $('routeTitle').textContent = isDrive ? '🚚 차량 경로' : '🚶 도보 안내';
+    $('routeSpeakBtn').style.display = isDrive ? 'none' : '';
+    $('routeMuteBtn').style.display = isDrive ? 'none' : '';
     $('routeDuration').textContent = '찾는 중';
     $('routeDistance').textContent = fmtDistance(place._distance || place.distance);
     $('routeArrive').textContent = '';
-    $('routeBase').textContent = '보행자 인도 기준 경로를 찾고 있어요…';
+    $('routeBase').textContent = isDrive ? '차량 도로 기준 경로를 찾고 있어요…' : '보행자 인도 기준 경로를 찾고 있어요…';
 
     const straight = haversine(start.lat, start.lng, end.lat, end.lng);
+    const speed = isDrive ? 11 : WALK_SPEED_MPS;   // 차량은 평균 시속 40km 정도로 잡는다
     let coords = [[start.lat, start.lng], [end.lat, end.lng]];
     let meters = straight;
-    let seconds = straight / WALK_SPEED_MPS;
+    let seconds = straight / speed;
     let real = false;
 
-    const got = await fetchFootRoute(start, end);
+    const got = await fetchRoute(isDrive ? 'drive' : 'walk', start, end);
     if (got) {
       real = true;
       if (got.coords) coords = got.coords;
       meters = Math.round(got.distance);
-      seconds = got.duration > 0 ? got.duration : meters / WALK_SPEED_MPS;
+      seconds = got.duration > 0 ? got.duration : meters / speed;
     }
 
     const mins = Math.max(1, Math.round(seconds / 60));
@@ -1602,28 +1612,37 @@
     $('routeDuration').textContent = `약 ${mins}분`;
     $('routeDistance').textContent = fmtDistance(meters);
     $('routeArrive').textContent = `${fmtClock(arrive)} 도착`;
-    $('routeBase').textContent = real
-      ? `보행자 인도 기준 · ${place.road_address_name || place.address_name || ''}`
-      : '직선 기준 · 정확한 인도 경로는 못 받았어요';
+    const addr = place.road_address_name || place.address_name || '';
+    $('routeBase').textContent = isDrive
+      ? (real ? `차량 도로 기준 · ${addr}` : `직선 기준 · ${addr}`)
+      : (real ? `보행자 인도 기준 · ${addr}` : '직선 기준 · 정확한 인도 경로는 못 받았어요');
 
-    state.lastRoute = { placeId: place.id, meters, seconds, real, mode: 'walk', originKind, coords };
-    drawRouteOnMap(coords);
+    state.lastRoute = { placeId: place.id, meters, seconds, real, mode: isDrive ? 'drive' : 'walk', originKind, coords };
+    drawRouteOnMap(coords, isDrive ? 'drive' : 'walk');
 
-    const text = buildWalkSpeech(place, { meters, originKind });
-    TTS.lastText = text;
-    if (!TTS.muted) speakWalk(text, false);
+    if (!isDrive) {
+      const text = buildWalkSpeech(place, { meters, originKind });
+      TTS.lastText = text;
+      if (!TTS.muted) speakWalk(text, false);
+    }
   }
 
-  function drawRouteOnMap(coords) {
+  function startWalkRoute() { return startRoute('walk'); }
+
+  function drawRouteOnMap(coords, mode) {
     clearRouteObjs();
     if (!state.map) return;
+    const isDrive = mode === 'drive';
+    const core = isDrive ? '#f59e0b' : '#2563eb';
+    const pinBg = isDrive ? '#b45309' : '#1d4ed8';
     const path = coords.map(([lat, lng]) => new kakao.maps.LatLng(lat, lng));
     const halo = new kakao.maps.Polyline({
       path, strokeWeight: 11, strokeColor: '#ffffff', strokeOpacity: 0.95, strokeStyle: 'solid', zIndex: 30
     });
     halo.setMap(state.map);
     const line = new kakao.maps.Polyline({
-      path, strokeWeight: 6, strokeColor: '#2563eb', strokeOpacity: 0.95, strokeStyle: 'solid', zIndex: 31
+      path, strokeWeight: 6, strokeColor: core, strokeOpacity: 0.95,
+      strokeStyle: isDrive ? 'solid' : 'solid', zIndex: 31
     });
     line.setMap(state.map);
     state.routeObjs.push(halo, line);
@@ -1631,7 +1650,7 @@
     const place = state.selectedPlace;
     if (place) {
       const pin = document.createElement('div');
-      pin.innerHTML = `<div style="background:#1d4ed8;color:#fff;font-size:11px;font-weight:900;padding:4px 9px;border-radius:9999px;border:2.5px solid #fff;box-shadow:0 6px 16px rgba(15,23,42,0.35);white-space:nowrap;">🏁 ${esc(String(place.place_name || '').slice(0, 10))}</div>`;
+      pin.innerHTML = `<div style="background:${pinBg};color:#fff;font-size:11px;font-weight:900;padding:4px 9px;border-radius:9999px;border:2.5px solid #fff;box-shadow:0 6px 16px rgba(15,23,42,0.35);white-space:nowrap;">🏁 ${esc(String(place.place_name || '').slice(0, 10))}</div>`;
       const destOverlay = new kakao.maps.CustomOverlay({
         position: new kakao.maps.LatLng(Number(place.y), Number(place.x)),
         content: pin, yAnchor: 1.3, zIndex: 40
@@ -1642,17 +1661,24 @@
 
     const bounds = new kakao.maps.LatLngBounds();
     coords.forEach(([lat, lng]) => bounds.extend(new kakao.maps.LatLng(lat, lng)));
+    if (place) bounds.extend(new kakao.maps.LatLng(Number(place.y), Number(place.x)));
     suppressReSearch(1800);
     state.map.setBounds(bounds);
     // 하단 시트에 가리지 않게 위로 살짝 올린다
     setTimeout(() => { try { state.map.panBy(0, 70); } catch (e) {} }, 120);
   }
 
-  /* ------------------------------ 차량 경로(티맵) ------------------------- */
-  function kakaoWebRouteUrl(place) {
-    if (!place) return 'https://map.kakao.com/';
-    const name = String(place.place_name || '목적지').trim();
-    return `https://map.kakao.com/link/to/${encodeURIComponent(name)},${place.y},${place.x}`;
+  /* ------------------------------ 차량 경로(티맵) -------------------------
+     티맵 앱이 있으면 티맵으로 넘긴다. 앱이 없거나 PC처럼 앱을 열 수 없는 환경에서는
+     바깥 카카오맵으로 나가지 않고, 우리 앱 지도에 목적지와 차량 경로를 그려 보여 준다.
+     intent의 S.browser_fallback_url도 카카오맵이 아니라 이 앱 주소로 둔다.          */
+  function appFocusUrl(place) {
+    if (!place) return location.href;
+    const base = `${location.origin}${location.pathname}`;
+    const lat = Number(place.y).toFixed(6);
+    const lng = Number(place.x).toFixed(6);
+    const nm = encodeURIComponent(String(place.place_name || '목적지'));
+    return `${base}?focus=${lat},${lng}&name=${nm}`;
   }
 
   function tmapAppUrl(place) {
@@ -1663,7 +1689,7 @@
     const lat = Number(place.y).toFixed(6);
     if (/iPhone|iPad|iPod/i.test(ua)) return `tmap://route?rGoName=${name}&rGoX=${lng}&rGoY=${lat}`;
     if (/Android/i.test(ua)) {
-      const fallback = encodeURIComponent(kakaoWebRouteUrl(place));
+      const fallback = encodeURIComponent(appFocusUrl(place));
       return `intent://route?goalname=${name}&goalx=${lng}&goaly=${lat}#Intent;scheme=tmap;package=com.skt.tmap.ku;S.browser_fallback_url=${fallback};end`;
     }
     return '';
@@ -1672,29 +1698,61 @@
   function navigateByCar() {
     const place = state.selectedPlace;
     if (!place) return;
-    const webUrl = kakaoWebRouteUrl(place);
     const appUrl = tmapAppUrl(place);
-    if (!appUrl) {
-      window.open(webUrl, '_blank', 'noopener');
-      return;
-    }
+    const showInApp = () => {
+      toast('🚚 티맵이 없어 지도에 표시했어요', 2600);
+      startRoute('drive');
+    };
+
+    // PC·태블릿처럼 티맵을 열 수 없는 환경 — 바로 지도에 그린다
+    if (!appUrl) { showInApp(); return; }
+
     let leftApp = false;
     const onVis = () => { if (document.visibilityState === 'hidden') leftApp = true; };
     document.addEventListener('visibilitychange', onVis);
     clearTimeout(TTS.carTimer);
     TTS.carTimer = setTimeout(() => {
       document.removeEventListener('visibilitychange', onVis);
-      if (leftApp || document.visibilityState !== 'visible') return;
-      toast('🚚 티맵이 안 열려 카카오맵으로 안내해요');
-      setTimeout(() => { window.location.href = webUrl; }, 900);
-    }, 1500);
+      if (leftApp || document.visibilityState !== 'visible') return;  // 티맵이 열렸다
+      showInApp();                                                     // 티맵이 없다
+    }, 1600);
     try {
       window.location.href = appUrl;
     } catch (e) {
       clearTimeout(TTS.carTimer);
       document.removeEventListener('visibilitychange', onVis);
-      window.location.href = webUrl;
+      showInApp();
     }
+  }
+
+  // ?focus=위도,경도&name=이름 — 티맵 대신 이 앱이 열렸을 때 목적지를 지도에 표시
+  function handleFocusParam() {
+    let params = null;
+    try { params = new URL(location.href).searchParams; } catch (e) { return; }
+    const focus = params && params.get('focus');
+    if (!focus) return;
+    const parts = focus.split(',');
+    const lat = Number(parts[0]), lng = Number(parts[1]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    const name = params.get('name') || '티맵 목적지';
+    const origin = searchOrigin();
+    const pseudo = {
+      id: `focus-${lat},${lng}`,
+      place_name: name,
+      category_name: '티맵 목적지',
+      phone: '',
+      address_name: '',
+      road_address_name: '',
+      place_url: '',
+      y: lat, x: lng,
+      distance: haversine(origin.lat, origin.lng, lat, lng),
+      _distance: haversine(origin.lat, origin.lng, lat, lng),
+      _cat: 'ALL',
+      _status: { isOpen: true, text: '목적지' }
+    };
+    state.selectedPlace = pseudo;
+    drawRouteOnMap([[origin.lat, origin.lng], [lat, lng]], 'drive');
+    toast(`📍 '${name}' 자리를 지도에 표시했어요`, 2800);
   }
 
   /* -------------------------------- 이벤트 -------------------------------- */
@@ -1976,6 +2034,7 @@
       $('mapLoading').classList.add('hidden');
       hideMapError();
       initMap();
+      setTimeout(handleFocusParam, 2600);   // 티맵 대신 이 앱이 열렸으면 목적지를 지도에 표시
       if (!state.hintShownOnce) {
         state.hintShownOnce = true;
         setTimeout(() => toast('지도를 옮긴 뒤 ↻ 현 지도 재검색을 누르면 그 자리 주변을 찾아요', 3200), 2200);
