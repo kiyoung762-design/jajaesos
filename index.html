@@ -1296,8 +1296,20 @@
 
     $('placeList').classList.add('hidden');
     $('placeDetail').classList.remove('hidden');
-    expandSheet(true);
+    fitSheetToDetail();
     renderMarkers();
+  }
+
+  // 상세 내용에 맞춰 시트 높이를 잡는다(빈 공간이 크게 남지 않도록)
+  function fitSheetToDetail() {
+    requestAnimationFrame(() => {
+      const headerH = $('sheetHeader').offsetHeight || 60;
+      const contentH = $('placeDetail').scrollHeight || 300;
+      const target = Math.min(sheetMax(), Math.max(sheetPeek(), headerH + contentH + 10));
+      state.sheetExpanded = target > sheetPeek() + 24;
+      setSheetHeight(target);
+      $('toggleSheetBtn').textContent = state.sheetExpanded ? '지도 넓게 ▼' : '펼치기 ▲';
+    });
   }
 
   function updateFavButtonUI(isFav) {
@@ -1316,6 +1328,7 @@
     closeRoutePanel();
     $('placeDetail').classList.add('hidden');
     $('placeList').classList.remove('hidden');
+    if (state.sheetExpanded) expandSheet(false);
   }
 
   function renderStars(count) {
