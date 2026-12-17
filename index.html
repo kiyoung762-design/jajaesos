@@ -312,7 +312,7 @@
     ALL: {
       label: '전체', chip: '전체', emoji: '🛠️', color: '#475569', ink: '#ffffff',
       tint: '#e2e8f0', badgeInk: '#334155',
-      keywords: ['철물점', '건재', '전기자재', '페인트', '배관', '에어컨', '공구']
+      keywords: ['철물', '건재', '페인트', '공구', '조명', '전기자재', '배관', '에어컨']
     },
     HARDWARE: {
       label: '일반철물점', chip: '🔧 일반철물점', emoji: '🔧', color: '#f97316', ink: '#ffffff',
@@ -322,44 +322,33 @@
     BUILDING: {
       label: '건자재', chip: '🧱 건자재', emoji: '🧱', color: '#92400e', ink: '#ffffff',
       tint: '#f2e3d0', badgeInk: '#7c3f12',
-      keywords: ['건재', '건축자재', '목재', '합판', '석고보드']
+      keywords: ['건재', '철강', '목재', '타일', '샷시', '판넬']
     },
     ELECTRIC: {
       label: '전기', chip: '⚡ 전기', emoji: '⚡', color: '#eab308', ink: '#3f2d00',
       tint: '#fef3c7', badgeInk: '#854d0e',
-      keywords: ['전기자재', '전기', '조명', '전선']
+      keywords: ['전기자재', '조명', '전선', '배터리']
     },
     PAINT: {
       label: '페인트', chip: '🎨 페인트', emoji: '🎨', color: '#c026d3', ink: '#ffffff',
       tint: '#fae8ff', badgeInk: '#86198f',
-      keywords: ['페인트', '도료', '실리콘', '방수']
+      keywords: ['페인트', '도료', '실리콘']
     },
     HVAC_PIPE: {
       label: '설비·배관', chip: '🚰 설비·배관', emoji: '🚰', color: '#2563eb', ink: '#ffffff',
       tint: '#dbeafe', badgeInk: '#1d4ed8',
-      keywords: ['배관', '설비', '보일러', '위생도기']
+      keywords: ['배관', '보일러', '위생도기', '수전']
     },
     AC: {
       label: '에어컨자재', chip: '❄️ 에어컨자재', emoji: '❄️', color: '#0891b2', ink: '#ffffff',
       tint: '#cffafe', badgeInk: '#0e7490',
-      keywords: ['에어컨', '냉동', '공조', '환기']
+      keywords: ['에어컨', '공조', '냉동', '냉매']
     },
     TOOL_BOLT: {
       label: '공구·볼트', chip: '🔩 공구·볼트', emoji: '🔩', color: '#dc2626', ink: '#ffffff',
       tint: '#fee2e2', badgeInk: '#991b1b',
-      keywords: ['공구', '볼트', '용접', '전동공구']
+      keywords: ['공구', '볼트', '전동공구']
     }
-  };
-
-  // 카테고리를 골랐을 때 목록에 남길 업체 판정(키워드 검색이 넓게 잡아 온 것을 걸러 낸다)
-  const CAT_MATCH = {
-    HARDWARE: /철물|만물|생활철물|공구철물|상사|철물점/,
-    BUILDING: /건재|건축자재|목재|석고|합판|시멘트|벽돌|타일|철근|판넬|골재|목공/,
-    ELECTRIC: /전기|전선|조명|차단기|분전|케이블|LED|변압|스위치|콘센트|배전|전자|계전|전구/,
-    PAINT: /페인트|도료|실리콘|방수|코킹|퍼티|락카|에폭시|시너|도장/,
-    HVAC_PIPE: /배관|설비|보온|단열|보일러|위생|도기|수전|밸브|급수|배수|난방|온수|후렉스|공조/,
-    AC: /에어컨|냉동|냉매|공조|환기|덕트|실외기|히트펌프|냉장|동배관|냉온수/,
-    TOOL_BOLT: /볼트|너트|앵커|공구|전동|용접|절단|드릴|그라인더|타카|체인|와이어|연마|툴링/
   };
 
   const state = {
@@ -671,30 +660,88 @@
       : { isOpen: false, text: '영업 종료 추정', est: true };
   }
 
-  /* ------------------------------ 업종 분류 ------------------------------- */
-  // 자재·공구와 상관없는 업종(조경·천막·중장비·디자인 등 키워드에 걸려 딸려온 곳)
-  const NOT_MATERIAL_RE = /조경|천막|크레인|지게차|펌프카|렌터카|이사|디자인|파티션|간판|인테리어|정원|화훼|주차|충전소|카센터|타이어|정비|중장비|철거|운송|물류|부동산|식당|카페|미용|세탁|은행|병원|약국|편의점|문구|학원|노래|숙박|펜션|모텔|골프|헬스|수영|산업단지|관리공단|산단관리|휴대폰|핸드폰|통신판매|건설(?!자재|기계|공업)/;
-  // 이름에 자재 업종임을 알려 주는 말이 있는지(분류가 안 되면 이걸로 살린다)
-  const MATERIAL_TOKEN_RE = /철물|공구|자재|철강|금속|스틸|볼트|너트|용접|전기|전선|조명|케이블|배관|설비|보온|단열|공조|냉동|냉매|에어컨|환기|덕트|페인트|도료|실리콘|방수|건재|건축|목재|석고|합판|시멘트|타일|판넬|상사|공업|산업|종합|상회|엔지니어링|ENG|테크|기업|유통|건업|세라믹|도기|수전|밸브|펌프|전자|계전|전동|앵커|연마|절단|배터리|밧데리|전구|소방|공압|호스/;
+  /* ------------------------------ 업종 분류 -------------------------------
+     카카오 키워드 검색은 '에어컨'·'전기'·'공구' 같은 낱말이 상호에 들어간 곳을
+     넓게 잡아 온다. 2026-12-17 수완지구·하남산단 3km를 전수 실측해 보니 479곳 중
+     300곳 가까이가 공사·시공·수리 업체이거나 공장이었다(예: ○○전기공사, ○○설비,
+     ○○시스템에어컨, ○○냉난방, ○○테크, ○○정밀). 자재를 사러 가는 사람에게
+     필요한 것은 '파는 곳'뿐이므로 세 단계로 나눠 건다.
+       ① 공사·시공·수리·A/S·청소·장비 업체는 뺀다(카카오 업종 + 상호)
+       ② 공장·제조사는 뺀다 — 단 상사·공구·볼트처럼 파는 곳은 남긴다
+       ③ 자재를 판다는 신호가 하나도 없으면 뺀다
+     반대로 철물점·건재·페인트·전기자재·공구·조명·보일러 대리점처럼 실제로
+     물건을 파는 곳은 업종을 그대로 믿고 남긴다.                                */
+
+  // ① 공사·시공·수리와 무관한 업종(자동차·충전소·운송·협회·청소대행 등)
+  const NEVER_CAT_RE = /자동차|충전소|운송|부동산|단체|협회|공단|관리,운영|정보통신|편의점|휴대폰|스포츠|숙박|식당|카페|미용|세탁|은행|병원|약국|학원|노래|건설기계|조경|목공소|청소|전문대행|서비스센터|산업단지/;
+  // 공사·시공 업체로 분류된 업종 — '총판·도매' 같은 판매 신호가 있을 때만 살린다
+  const SERVICE_CAT_RE = /시공업체|종합건설사|인테리어|건축설계|> 공장/;
+  const SERVICE_CAT_OK_RE = /총판|도매|유통|자재|철물|백화점|(?:^|[^스])마트|판매|대리점|영업소|용접봉/;
+  // 상호에 들어간 시공·수리·설계·임대 말
+  const SERVICE_NAME_RE = /공사|시공|설치|수리|에이에스|A\/?S|CS센터|서비스센터|서비스센타|서비스지정|정비|리모델링|건축사|건축설계|용역|방역|하청|도급|조경|천막|어닝|도배|장판|판금|설계|디자인|공작기계|공작|기계공업|임대/;
+  // 장비·중기·철거처럼 물건을 파는 곳이 아닌 상호
+  const EQUIP_NAME_RE = /지게차|크레인|호이스트|중기|가설|렌터카|렌트|펌프카|충전소|이사|부동산|청소|방역|철거|해체/;
+  // ② 공장·제조사
+  const FACTORY_CAT_RE = /제조업|공장/;
+  const FACTORY_NAME_RE = /테크|정밀|금형|기어|정공|중공업|공장|제조|생산|화학|케미칼|와이어|앰프|카본|레이저|특수용접|산업|시스템|전자|계전|배전반|발전|변압기|솔루션|이엔지|ENG|엔티|리드|아이티|기계|공업(?!사)|공작/;
+  // ③ 판매점·자재 신호
+  const SHOP_NAME_RE = /상사|상회|백화점|(?:^|[^스])마트|유통|도매|총판|대리점|영업소|판매|철물|공구|자재|재료|볼트|너트|철강|스틸|상가/;
+  const RETAIL_NAME_RE = /철물|공구|자재|재료|상사|상회|백화점|(?:^|[^스])마트|유통|도매|총판|대리점|영업소|판매|볼트|너트|철강|스틸|전선|케이블|조명|배관|파이프|공압|유공압|용접봉|연마|압축기|콤프레샤|펌프|공업사|로프|실리콘|페인트|도료|툴|안전|냉동|공조|에어컨|냉매|냉장/;
+  const MAT_NAME_RE = /철물|공구|자재|재료|철강|스틸|건재|목재|합판|석고|몰딩|타일|페인트|도료|실리콘|코킹|전선|케이블|조명|LED|배관|파이프|밸브|위생|도기|보일러|냉매|동관|후렉시블|덕트|환기|공조|냉동|단열|보온|방수|시멘트|벽돌|골재|판넬|샷시|철근|안전용품|작업복|용접봉|연마|압축기|콤프레샤|공압|유공압|펌프|전구|소방|화학|전기/;
+  // 업종 자체가 무엇을 파는지 분명한 곳(건설자재·전기자재·공구 등)
+  const SPECIFIC_CAT_RE = /철물점|조명기기판매|보일러판매|열쇠,도장|페인트,도장|바닥재|내,외장재|셔터|조립식자재|전기자재|공구,공작기계|산업용품|전자제품판매|철강|화학/;
+  // 무엇을 하는 곳인지 이름만으로는 알 수 없는 말(테크·이엔씨·디자인·개발 등)
+  const VAGUE_NAME_RE = /테크|이엔씨|디자인|개발|건설|건업|티앤씨|글로벌|본사|산업|공업|목형|로링|솔루션|시스템|중기|가설|실업|정밀/;
+
+  // 카카오 업종이 무엇을 가리키는지 먼저 본다(업종 이름이 상호보다 정확하다)
+  const CAT_RULES = [
+    [/철물점|열쇠,도장/, 'HARDWARE'],
+    [/페인트,도장/, 'PAINT'],
+    [/보일러판매/, 'HVAC_PIPE'],
+    [/냉난방기시공|냉난방기제조|공조|냉동/, 'AC'],
+    [/조명기기판매|조명기기제조/, 'ELECTRIC'],
+    [/바닥재|내,외장재|셔터|조립식자재/, 'BUILDING'],
+    [/펌프,압축기/, 'TOOL_BOLT'],
+    [/전기자재|전기,전자|발전,변압기|배전반|전지,배터리/, 'ELECTRIC'],
+    [/철물|철강/, 'HARDWARE']
+  ];
+  const NAME_RULES = [
+    [/에어컨|냉동|냉매|공조|환기|덕트|실외기|히트펌프|냉장|동관/, 'AC'],
+    [/배관|설비|보온|단열|보일러|위생|도기|수전|밸브|파이프|급수|배수|난방|온수/, 'HVAC_PIPE'],
+    [/페인트|도료|실리콘|방수|코킹|퍼티|락카|에폭시|시너|도장/, 'PAINT'],
+    [/볼트|너트|앵커|공구|전동|용접|절단|드릴|그라인더|타카|체인|와이어|연마|공압|압축기/, 'TOOL_BOLT'],
+    [/전기|전선|조명|차단기|분전|케이블|LED|변압|스위치|콘센트|배전|전구/, 'ELECTRIC'],
+    [/건재|건설자재|건축자재|목재|석고|합판|시멘트|벽돌|타일|철근|판넬|골재|몰딩/, 'BUILDING'],
+    [/철물|만물|철강|금속|공구상|상사|스틸/, 'HARDWARE']
+  ];
 
   function classifyPlace(place) {
-    const t = `${place.place_name || ''} ${place.category_name || ''}`;
-    // 에어컨·냉동공조 자재를 설비·배관보다 먼저 본다(동배관·공조자재는 에어컨 쪽 업종)
-    if (/에어컨|냉동|냉매|공조|환기|덕트|실외기|히트펌프|냉장|동배관|냉온수/.test(t)) return 'AC';
-    if (/배관|설비|보온|단열|보일러|위생|도기|수전|밸브|후렉스|급수|배수|난방|온수/.test(t)) return 'HVAC_PIPE';
-    if (/전기|전선|조명|차단기|분전|케이블|LED|변압|스위치|콘센트|배전/.test(t)) return 'ELECTRIC';
-    if (/페인트|도료|실리콘|방수|코킹|퍼티|락카|에폭시|시너/.test(t)) return 'PAINT';
-    if (/볼트|너트|앵커|공구|전동|용접|절단|드릴|그라인더|타카|체인|와이어|철물기계/.test(t)) return 'TOOL_BOLT';
-    if (/건재|건축자재|목재|석고|합판|시멘트|벽돌|타일|철근|각파이프|판넬|골재/.test(t)) return 'BUILDING';
-    if (/철물|만물|생활철물|철강|금속|공구상|상사/.test(t)) return 'HARDWARE';
-    return null;   // 업종을 못 정하면 목록에서 빼거나 이름으로 다시 판단한다
+    const nm = place.place_name || '';
+    const cat = place.category_name || '';
+    for (const [re, name] of CAT_RULES) if (re.test(cat)) return name;
+    for (const [re, name] of NAME_RULES) if (re.test(nm)) return name;
+    for (const [re, name] of NAME_RULES) if (re.test(cat)) return name;
+    return null;   // 업종을 못 정하면 목록에 올리지 않는다
   }
 
-  // 이 업체를 목록에 올릴지 — 자재·공구와 무관한 업종은 뺀다
+  // 이 업체가 '자재를 파는 곳'인지 — 공사·시공 업체와 공장은 목록에서 뺀다
   function isRelevantPlace(place) {
-    const t = `${place.place_name || ''} ${place.category_name || ''}`;
-    if (NOT_MATERIAL_RE.test(t)) return false;
-    return !!(classifyPlace(place) || MATERIAL_TOKEN_RE.test(t));
+    const nm = place.place_name || '';
+    const cat = place.category_name || '';
+    if (EQUIP_NAME_RE.test(nm)) return false;                        // 지게차·크레인·중기·철거
+    if (NEVER_CAT_RE.test(cat)) return false;                        // 자동차·충전소·청소대행 등
+    if (SERVICE_CAT_RE.test(cat) && !SERVICE_CAT_OK_RE.test(nm)) return false;  // 시공업체·인테리어·공장
+    if (SERVICE_NAME_RE.test(nm) && !SHOP_NAME_RE.test(nm)) return false;       // ○○공사·○○설치·○○수리
+    if (FACTORY_CAT_RE.test(cat)) {
+      // 제조업으로 분류된 곳은 '상사·공구·볼트' 같은 판매 신호가 있을 때만 남긴다
+      if (FACTORY_NAME_RE.test(nm) || !RETAIL_NAME_RE.test(nm)) return false;
+      return true;
+    }
+    if (!MAT_NAME_RE.test(nm) && !SHOP_NAME_RE.test(nm)) {
+      // 이름에 자재 신호가 없으면, 업종이 분명하거나 무엇을 파는지 알 수 있는 이름일 때만 남긴다
+      if (VAGUE_NAME_RE.test(nm) || !SPECIFIC_CAT_RE.test(cat)) return false;
+    }
+    return true;
   }
 
   /* -------------------------------- TTS -----------------------------------
@@ -1133,12 +1180,8 @@
       if (pool.size >= MAX_PLACES) return;
       if (!isRelevantPlace(item)) return;
       const cat0 = classifyPlace(item);
-      // 카테고리를 골랐을 때는 그 업종이 아닌 곳은 뺀다
-      if (state.category !== 'ALL') {
-        const own = cat0 === state.category;
-        const nameHit = (CAT_MATCH[state.category] || /./).test(`${item.place_name || ''} ${item.category_name || ''}`);
-        if (!own && !nameHit) return;
-      }
+      // 카테고리를 골랐을 때는 그 업종이 아닌 곳은 뺀다(업종 판정은 classifyPlace 하나로 모았다)
+      if (state.category !== 'ALL' && cat0 !== state.category) return;
       const lat = Number(item.y), lng = Number(item.x);
       const dist = Number.isFinite(Number(item.distance))
         ? Number(item.distance)
