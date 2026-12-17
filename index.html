@@ -466,7 +466,7 @@
 
   /* ------------------------------ 업종 분류 ------------------------------- */
   // 자재·공구와 상관없는 업종(조경·천막·중장비·디자인 등 키워드에 걸려 딸려온 곳)
-  const NOT_MATERIAL_RE = /조경|천막|크레인|지게차|렌터카|이사|디자인|파티션|간판|인테리어|정원|화훼|주차|충전소|카센터|타이어|정비|중장비|철거|운송|물류|부동산|식당|카페|미용|세탁|은행|병원|약국|편의점|문구|학원|노래|숙박|펜션|모텔|골프|헬스|수영/;
+  const NOT_MATERIAL_RE = /조경|천막|크레인|지게차|렌터카|이사|디자인|파티션|간판|인테리어|정원|화훼|주차|충전소|카센터|타이어|정비|중장비|철거|운송|물류|부동산|식당|카페|미용|세탁|은행|병원|약국|편의점|문구|학원|노래|숙박|펜션|모텔|골프|헬스|수영|산업단지|관리공단|산단관리/;
   // 이름에 자재 업종임을 알려 주는 말이 있는지(분류가 안 되면 이걸로 살린다)
   const MATERIAL_TOKEN_RE = /철물|공구|자재|철강|금속|스틸|볼트|너트|용접|전기|전선|조명|케이블|배관|설비|보온|단열|공조|냉동|냉매|에어컨|환기|덕트|페인트|도료|실리콘|방수|건재|건축|목재|석고|합판|시멘트|타일|판넬|상사|공업|산업|종합|상회|엔지니어링|ENG|테크|기업|유통|건업|세라믹|도기|수전|밸브|펌프|전자|계전|전동|앵커|연마|절단|배터리|밧데리|전구|소방|공압|호스/;
 
@@ -921,9 +921,8 @@
         ? Number(item.distance)
         : haversine(center.lat, center.lng, lat, lng);
       if (dist > state.radius + 30) return;  // 카카오가 살짝 밖을 주기도 한다
-      const cat = state.category !== 'ALL'
-        ? state.category
-        : (classifyPlace(item) || 'HARDWARE');
+      const cat = classifyPlace(item)
+        || (state.category !== 'ALL' ? state.category : 'HARDWARE');
       const place = {
         id: String(item.id),
         place_name: item.place_name,
@@ -1460,7 +1459,8 @@
       const center = await resolveQueryCenter(q);
       if (center) {
         state.centerPos = { lat: center.lat, lng: center.lng };
-        state.areaLabel = center.label || q;
+        // 주소로 찾았으면 주소를, 장소로 찾았으면 사용자가 친 검색어를 지역 이름으로 쓴다
+        state.areaLabel = center.kind === 'address' ? (center.label || q) : q;
         if (state.map) {
           state.map.setCenter(new kakao.maps.LatLng(center.lat, center.lng));
           state.map.setLevel(5);
