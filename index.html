@@ -257,6 +257,11 @@
   <div id="toast" class="hidden fixed left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-xl bg-slate-900/95 text-white text-xs font-bold shadow-xl max-w-[86vw] text-center leading-snug"></div>
 
   <script>
+  // 화면이 멈추는 자바스크립트 오류를 놓치지 않도록 모아 둔다(사용자 화면에는 보이지 않음)
+  window.__jajaesosErrors = [];
+  window.addEventListener('error', (e) => { window.__jajaesosErrors.push(String((e && e.message) || e)); });
+  window.addEventListener('unhandledrejection', (e) => { window.__jajaesosErrors.push('rejection: ' + String((e && e.reason && e.reason.message) || (e && e.reason) || '')); });
+
   /* =========================================================================
      자재SOS — 철물·공구·자재상 찾기
      · 카카오 로컬(키워드) 검색으로 실제 자재상을 불러온다
