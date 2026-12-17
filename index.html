@@ -403,7 +403,7 @@
           phone: place.phone || '',
           x: place.x,
           y: place.y,
-          _cat: place._cat || classifyPlace(place),
+          _cat: place._cat || classifyPlace(place) || 'HARDWARE',
           _savedAt: Date.now()
         }
       };
@@ -429,7 +429,7 @@
       .filter((item) => item.isFav && item.placeData && item.placeData.y && item.placeData.x)
       .map((item) => {
         const p = { ...item.placeData };
-        p._cat = p._cat || classifyPlace(p);
+        p._cat = p._cat || classifyPlace(p) || 'HARDWARE';
         p._status = estimateStatus(p);
         p.distance = haversine(origin.lat, origin.lng, Number(p.y), Number(p.x));
         p._distance = p.distance;
@@ -465,6 +465,11 @@
   }
 
   /* ------------------------------ 업종 분류 ------------------------------- */
+  // 자재·공구와 상관없는 업종(조경·천막·중장비·디자인 등 키워드에 걸려 딸려온 곳)
+  const NOT_MATERIAL_RE = /조경|천막|크레인|지게차|렌터카|이사|디자인|파티션|간판|인테리어|정원|화훼|주차|충전소|카센터|타이어|정비|중장비|철거|운송|물류|부동산|식당|카페|미용|세탁|은행|병원|약국|편의점|문구|학원|노래|숙박|펜션|모텔|골프|헬스|수영/;
+  // 이름에 자재 업종임을 알려 주는 말이 있는지(분류가 안 되면 이걸로 살린다)
+  const MATERIAL_TOKEN_RE = /철물|공구|자재|철강|금속|스틸|볼트|너트|용접|전기|전선|조명|케이블|배관|설비|보온|단열|공조|냉동|냉매|에어컨|환기|덕트|페인트|도료|실리콘|방수|건재|건축|목재|석고|합판|시멘트|타일|판넬|상사|공업|산업|종합|상회|엔지니어링|ENG|테크|기업|유통|건업|세라믹|도기|수전|밸브|펌프|전자|계전|전동|앵커|연마|절단|배터리|밧데리|전구|소방|공압|호스/;
+
   function classifyPlace(place) {
     const t = `${place.place_name || ''} ${place.category_name || ''}`;
     // 에어컨·냉동공조 자재를 설비·배관보다 먼저 본다(동배관·공조자재는 에어컨 쪽 업종)
@@ -474,11 +479,16 @@
     if (/페인트|도료|실리콘|방수|코킹|퍼티|락카|에폭시|시너/.test(t)) return 'PAINT';
     if (/볼트|너트|앵커|공구|전동|용접|절단|드릴|그라인더|타카|체인|와이어|철물기계/.test(t)) return 'TOOL_BOLT';
     if (/건재|건축자재|목재|석고|합판|시멘트|벽돌|타일|철근|각파이프|판넬|골재/.test(t)) return 'BUILDING';
-    return 'HARDWARE';
+    if (/철물|만물|생활철물|철강|금속|공구상|상사/.test(t)) return 'HARDWARE';
+    return null;   // 업종을 못 정하면 목록에서 빼거나 이름으로 다시 판단한다
   }
 
-  // 자재상과 상관없는 업종 걸러내기(문구점·편의점 등이 '공구' 키워드로 섞여 들어온다)
-  const IRRELEVANT_RE = /문구|완구|팬시|편의점|백화점|약국|부동산|식당|음식|카페|미용|세탁|은행|주유|노래|PC방|헬스|학원/;
+  // 이 업체를 목록에 올릴지 — 자재·공구와 무관한 업종은 뺀다
+  function isRelevantPlace(place) {
+    const t = `${place.place_name || ''} ${place.category_name || ''}`;
+    if (NOT_MATERIAL_RE.test(t)) return false;
+    return !!(classifyPlace(place) || MATERIAL_TOKEN_RE.test(t));
+  }
 
   /* -------------------------------- TTS -----------------------------------
      급똥·고기없소와 같은 방식 — 기기에서 가장 차분한 여성 한국어 목소리를
@@ -697,15 +707,18 @@
     state.ps = new kakao.maps.services.Places();
     state.geocoder = new kakao.maps.services.Geocoder();
 
-    kakao.maps.event.addListener(state.map, 'dragend', () => {
-      const c = state.map.getCenter();
-      state.centerPos = { lat: c.getLat(), lng: c.getLng() };
-      $('reSearchMapBtn').classList.remove('hidden');
-    });
     // 지도를 손으로 옮기면 '현 지도 재검색'만 띄운다(자동 새로고침은 하지 않는다)
-    kakao.maps.event.addListener(state.map, 'zoom_changed', () => {
-      $('reSearchMapBtn').classList.remove('hidden');
-    });
+    // 첫 로딩 때 프로그램이 중심을 잡는 동안 올라오는 이벤트는 무시한다
+    setTimeout(() => {
+      kakao.maps.event.addListener(state.map, 'dragend', () => {
+        const c = state.map.getCenter();
+        state.centerPos = { lat: c.getLat(), lng: c.getLng() };
+        $('reSearchMapBtn').classList.remove('hidden');
+      });
+      kakao.maps.event.addListener(state.map, 'zoom_changed', () => {
+        $('reSearchMapBtn').classList.remove('hidden');
+      });
+    }, 1500);
 
     $('mapLoading').classList.add('hidden');
     locateUser(true);
@@ -902,12 +915,15 @@
       if (!item || !item.id || !item.y || !item.x) return;
       if (pool.has(item.id)) return;
       if (pool.size >= MAX_PLACES) return;
-      if (IRRELEVANT_RE.test(item.category_name || '')) return;
+      if (!isRelevantPlace(item)) return;
       const lat = Number(item.y), lng = Number(item.x);
       const dist = Number.isFinite(Number(item.distance))
         ? Number(item.distance)
         : haversine(center.lat, center.lng, lat, lng);
       if (dist > state.radius + 30) return;  // 카카오가 살짝 밖을 주기도 한다
+      const cat = state.category !== 'ALL'
+        ? state.category
+        : (classifyPlace(item) || 'HARDWARE');
       const place = {
         id: String(item.id),
         place_name: item.place_name,
@@ -920,7 +936,7 @@
         x: lng,
         distance: Math.round(dist),
         _distance: Math.round(dist),
-        _cat: (state.category !== 'ALL' ? state.category : classifyPlace(item)),
+        _cat: cat,
         _status: estimateStatus(item)
       };
       pool.set(place.id, place);
