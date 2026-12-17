@@ -210,7 +210,7 @@
       <div class="grid grid-cols-3 gap-2 mb-3">
         <a id="detailCallBtn" href="#" class="flex items-center justify-center gap-1 py-2.5 rounded-xl bg-emerald-600 text-white font-bold text-xs shadow-sm active:scale-95 transition">📞 전화</a>
         <button id="walkRouteBtn" type="button" class="flex items-center justify-center gap-1 py-2.5 rounded-xl bg-slate-800 text-white font-bold text-xs shadow-sm active:scale-95 transition">🚶 도보</button>
-        <button id="carRouteBtn" type="button" class="flex items-center justify-center gap-1 py-2.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs shadow-sm active:scale-95 transition">🚚 차량</button>
+        <button id="carRouteBtn" type="button" title="티맵으로 차량 안내" class="flex items-center justify-center gap-1 py-2.5 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs shadow-sm active:scale-95 transition">🚚 티맵</button>
       </div>
 
       <!-- 도보 안내 결과 -->
@@ -595,7 +595,7 @@
       out.push(`${name}${josa(name, '은', '는')} 바로 앞이에요. 금방 가요.`);
     } else if (meters > 5000) {
       out.push(`${name}${josa(name, '까지', '까지')}는 걸어가기에는 먼 곳이에요. 거리는 ${speakDistance(meters)} 정도예요.`);
-      out.push('아래 차량 버튼을 누르면 티맵으로 차량 안내를 열어 드려요.');
+      out.push('아래 티맵 버튼을 누르면 차량 안내를 열어 드려요.');
     } else {
       out.push(`${here} ${name}${josa(name, '까지', '까지')} 걸어서 ${min}분이면 도착해요.`);
       out.push(`거리는 ${speakDistance(meters)} 정도예요.`);
