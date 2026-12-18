@@ -303,8 +303,8 @@
      · 단골거래처·현장 메모·별점은 기기에 저장한다(localStorage)
      ========================================================================= */
   const KAKAO_JS_KEY = '560058eeac56bf51018986bbd66d431c'; // kiyoung762-design.github.io 도메인 등록된 키
-  const MAX_PLACES = 120;   // 한 번에 받아 두는 최대 업체 수
-  const MAX_MARKERS = 70;   // 지도에 그리는 최대 마커 수(가까운 순)
+  const MAX_PLACES = 300;   // 한 번에 받아 두는 최대 업체 수(전국 타일 + 카카오 검색)
+  const MAX_MARKERS = 90;   // 지도에 그리는 최대 마커 수(가까운 순)
   const WALK_SPEED_MPS = 1.12;  // 분당 약 67m
 
   const CATEGORIES = {
@@ -362,6 +362,53 @@
     const key = place && place._cat;
     if (key === 'ETC') return ETC_CAT;
     return CATEGORIES[key] || CATEGORIES.HARDWARE;
+  }
+
+  /* ------------------------- 전국 자재상 타일(빌드 데이터) -------------------------
+     고기없소처럼 빌드 타임에 모아 둔 data/t/*.json (0.05도 격자)을 읽는다.
+     카카오 검색은 키워드·반경당 45곳 상한이라 놓치는 곳이 있는데, 이 타일을
+     같은 반경 안에서 합치면 전국 1만 7천여 곳의 자재상이 검색에 함께 잡힌다.
+     타일 한 줄: [이름, lat, lng, 업종키, 카카오업종, 전화, 도로명, 지번, place_url, id, 영업시간|null] */
+  const LOCAL = { meta: null, cache: new Map() };
+
+  async function localTilesMeta() {
+    if (LOCAL.meta) return LOCAL.meta;
+    try {
+      const r = await fetch('data/tiles.json', { cache: 'no-cache' });
+      LOCAL.meta = r.ok ? await r.json() : { keys: [], grid: 0.05 };
+    } catch (e) { LOCAL.meta = { keys: [], grid: 0.05 }; }
+    return LOCAL.meta;
+  }
+  function fetchLocalTile(key) {
+    if (LOCAL.cache.has(key)) return LOCAL.cache.get(key);
+    const p = fetch('data/t/' + key + '.json', { cache: 'no-cache' })
+      .then((r) => (r.ok ? r.json() : [])).catch(() => []);
+    LOCAL.cache.set(key, p);
+    return p;
+  }
+  async function loadLocalNearby(center, radius) {
+    const meta = await localTilesMeta();
+    const grid = Number(meta.grid) || 0.05;
+    const keys = new Set(meta.keys || []);
+    if (!keys.size) return [];
+    const pad = radius + 500;
+    const dLat = pad / 111000;
+    const dLng = pad / (111000 * Math.max(0.2, Math.cos(center.lat * Math.PI / 180)));
+    const i0 = Math.floor((center.lat - dLat) / grid), i1 = Math.floor((center.lat + dLat) / grid);
+    const j0 = Math.floor((center.lng - dLng) / grid), j1 = Math.floor((center.lng + dLng) / grid);
+    const want = [];
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = i + '_' + j; if (keys.has(k)) want.push(k); }
+    const lists = await Promise.all(want.map(fetchLocalTile));
+    const out = [];
+    for (const rows of lists) if (Array.isArray(rows)) out.push(...rows);
+    return out;
+  }
+  function localRowToItem(r) {
+    return {
+      id: String(r[9]), place_name: r[0], category_name: r[4] || '', phone: r[5] || '',
+      address_name: r[7] || '', road_address_name: r[6] || '', place_url: r[8] || '',
+      x: r[2], y: r[1], _cat0: r[3], _hr: r[10] || null, _local: true
+    };
   }
 
   const state = {
@@ -656,8 +703,60 @@
   /* ----------------------------- 영업 상태 추정 ----------------------------
      카카오 로컬 검색은 영업시간을 주지 않는다. 그래서 '추정'이라고 밝히고
      평일 6:30~18:30 / 토 8~15시 / 일 휴무로만 가늠한다. 지어내지 않는다. */
+  function hmToMin(s) { const p = String(s).split(':'); return (+p[0]) * 60 + (+p[1] || 0); }
+  function minToHM(m) { m = ((m % 1440) + 1440) % 1440; const h = Math.floor(m / 60), mm = m % 60; return h + ':' + String(mm).padStart(2, '0'); }
+  function hmLabel(s) { const p = String(s).split(':'); const h = +p[0] % 24, m = +p[1] || 0; if (h === 0 && m === 0) return '자정'; return (m ? (h || 24) + ':' + String(m).padStart(2, '0') : (h || 24) + '시'); }
+  function parseDay(cell) {
+    if (!cell || cell === 'off') return null;
+    return cell.split(',').map((chunk) => {
+      const [range, brk] = chunk.split('|');
+      const [o, c] = (range || '').split('-');
+      if (!o || !c) return null;
+      const bl = (brk || '').split('-');
+      return { o, c, bo: bl[0] || '', bc: bl[1] || '' };
+    }).filter(Boolean);
+  }
+  function nextOpen(hr, dIdx) {
+    for (let i = 1; i <= 7; i++) {
+      const d = (dIdx + i) % 7;
+      const p = parseDay(hr[d]);
+      if (p && p[0]) return (i === 1 ? '내일 ' : ['월', '화', '수', '목', '금', '토', '일'][d] + '요일 ') + hmLabel(p[0].o);
+    }
+    return '영업일 미확인';
+  }
+  // 카카오맵에 등록된 영업시간(hr: 월~일 7칸)이 있으면 그것으로 판정한다(est:false).
+  function statusFromHours(hr) {
+    if (!hr || !hr.length || !hr.some((x) => x && x !== '')) return null;
+    const now = new Date();
+    const dIdx = (now.getDay() + 6) % 7;               // 월=0
+    const nowM = now.getHours() * 60 + now.getMinutes();
+    const todays = parseDay(hr[dIdx]);
+    if (todays) {
+      for (const p of todays) {
+        const o = hmToMin(p.o);
+        let c = hmToMin(p.c); if (c <= o) c += 1440;
+        const bo = p.bo ? hmToMin(p.bo) : null;
+        let bc = p.bc ? hmToMin(p.bc) : null;
+        if (bo != null && bc != null && bc <= bo) bc += 1440;
+        const cur = nowM < o && c > 1440 ? nowM + 1440 : nowM;
+        if (cur >= o && cur < c) {
+          if (bo != null && cur >= bo && cur < bc) return { isOpen: false, text: '브레이크타임 · ' + hmLabel(minToHM(bc)) + '까지', est: false };
+          return { isOpen: true, text: '영업중 · ' + hmLabel(minToHM(c)) + '까지', est: false };
+        }
+        if (nowM < o) return { isOpen: false, text: '문 닫음 · ' + hmLabel(p.o) + ' 오픈', est: false };
+        if (cur >= c) return { isOpen: false, text: '문 닫음 · ' + nextOpen(hr, dIdx), est: false };
+      }
+    }
+    if (hr[dIdx] === 'off') return { isOpen: false, text: '오늘 휴무 · ' + nextOpen(hr, dIdx), est: false };
+    return { isOpen: false, text: '문 닫음 · ' + nextOpen(hr, dIdx), est: false };
+  }
   function estimateStatus(place) {
     const name = (place && place.place_name) || '';
+    const real = place && (place._hr || place._hours);
+    if (real) {
+      const st = statusFromHours(real);
+      if (st) return st;
+    }
     const now = new Date();
     const day = now.getDay();
     const hour = now.getHours() + now.getMinutes() / 60;
@@ -1165,6 +1264,13 @@
     });
 
     const pool = new Map();
+    // 전국 자재상 타일은 카카오 응답을 기다리는 동안 미리 받아 둔다 — 직접 검색이 아닐 때
+    let localPromise = null;
+    if (!direct) {
+      localPromise = loadLocalNearby(searchCenter, state.radius)
+        .then((rows) => rows.map(localRowToItem))
+        .catch(() => []);
+    }
 
     // 첫 키워드는 응답을 기다려 목록을 빨리 띄우고, 나머지는 이어 붙인다
     renderLoading();
@@ -1183,6 +1289,16 @@
     }
 
     if (token !== state.searchToken) return;
+    // 미리 받아 둔 전국 타일도 같은 반경 안에서 합친다(카카오 상한 밖의 가게까지)
+    if (localPromise) {
+      const localItems = await localPromise;
+      if (token !== state.searchToken) return;
+      const before = pool.size;
+      mergeResults(pool, localItems, searchCenter, false);
+      state.localCount = pool.size - before;
+    } else {
+      state.localCount = 0;
+    }
     state.searching = false;
     state.places = Array.from(pool.values());
     applyFiltersAndSort();
@@ -1201,8 +1317,8 @@
       if (!item || !item.id || !item.y || !item.x) return;
       if (pool.has(item.id)) return;
       if (pool.size >= MAX_PLACES) return;
-      if (!isRelevantPlace(item, { loose })) return;
-      const cat0 = classifyPlace(item);
+      if (!item._local && !isRelevantPlace(item, { loose })) return;
+      const cat0 = item._local ? (item._cat0 || classifyPlace(item)) : classifyPlace(item);
       // 카테고리를 골랐을 때는 그 업종이 아닌 곳은 뺀다(업종 판정은 classifyPlace 하나로 모았다).
       // 직접 검색이면 카테고리와 상관없이 보여 준다.
       if (!loose && state.category !== 'ALL' && cat0 !== state.category) return;
@@ -1226,6 +1342,7 @@
         distance: Math.round(dist),
         _distance: Math.round(dist),
         _cat: cat,
+        _hours: item._hr || null,
         _status: estimateStatus(item)
       };
       pool.set(place.id, place);
@@ -1382,7 +1499,7 @@
     const hidden = state.places.length > MAX_MARKERS
       ? `<p class="pt-3 text-[11px] text-slate-400 text-center">지도에는 가까운 ${MAX_MARKERS}곳만 표시했어요</p>`
       : '';
-    return hidden + `<p class="pt-3 pb-1 text-[10.5px] text-slate-400 leading-relaxed text-center">영업중 표시는 카카오맵에 영업시간 정보가 없어 평일 6:30~18:30 기준으로 추정한 값이에요. 방문 전에 전화로 확인하세요.</p>`;
+    return hidden + `<p class="pt-3 pb-1 text-[10.5px] text-slate-400 leading-relaxed text-center">영업중 표시는 카카오맵에 등록된 영업시간이 있으면 그것으로, 없으면 평일 6:30~18:30 기준으로 추정한 값이에요. 방문 전에 전화로 확인하세요.</p>`;
   }
 
   function bindListItemClicks() {
