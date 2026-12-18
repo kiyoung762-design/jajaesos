@@ -2,7 +2,7 @@
  * - 앱 껍데기(index.html·아이콘·manifest)는 캐시해 두고, 지도와 검색 결과는 항상 네트워크 우선
  * - 오프라인이면 마지막으로 열었던 화면을 보여준다
  */
-const CACHE_NAME = 'jajaesos-v4';
+const CACHE_NAME = 'jajaesos-v5'; // v5: 헤더에 👀 오늘 방문자 수 추가
 const APP_SHELL = [
   './index.html',
   './manifest.json',
