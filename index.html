@@ -1264,13 +1264,10 @@
     });
 
     const pool = new Map();
-    // 전국 자재상 타일은 카카오 응답을 기다리는 동안 미리 받아 둔다 — 직접 검색이 아닐 때
-    let localPromise = null;
-    if (!direct) {
-      localPromise = loadLocalNearby(searchCenter, state.radius)
-        .then((rows) => rows.map(localRowToItem))
-        .catch(() => []);
-    }
+    // 전국 자재상 타일은 카카오 응답을 기다리는 동안 미리 받아 둔다(직접 검색 포함)
+    const localPromise = loadLocalNearby(searchCenter, state.radius)
+      .then((rows) => rows.map(localRowToItem))
+      .catch(() => []);
 
     // 첫 키워드는 응답을 기다려 목록을 빨리 띄우고, 나머지는 이어 붙인다
     renderLoading();
@@ -1289,16 +1286,12 @@
     }
 
     if (token !== state.searchToken) return;
-    // 미리 받아 둔 전국 타일도 같은 반경 안에서 합친다(카카오 상한 밖의 가게까지)
-    if (localPromise) {
-      const localItems = await localPromise;
-      if (token !== state.searchToken) return;
-      const before = pool.size;
-      mergeResults(pool, localItems, searchCenter, false);
-      state.localCount = pool.size - before;
-    } else {
-      state.localCount = 0;
-    }
+    // 미리 받아 둔 전국 타일도 같은 반경 안에서 합친다(카카오 상한 밖의 가게까지 + 실제 영업시간)
+    const localItems = await localPromise;
+    if (token !== state.searchToken) return;
+    const before = pool.size;
+    mergeResults(pool, localItems, searchCenter, false);
+    state.localCount = pool.size - before;
     state.searching = false;
     state.places = Array.from(pool.values());
     applyFiltersAndSort();
